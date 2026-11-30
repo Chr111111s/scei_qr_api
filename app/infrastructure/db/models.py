@@ -87,6 +87,18 @@ class Uso(Base):
             unique=True,
             postgresql_where=text('"idempotencyKey" IS NOT NULL'),
         ),
+        Index(
+            "Uso_alumnoId_activo_key",
+            "alumnoId",
+            unique=True,
+            postgresql_where=text("\"estado\" = 'ACTIVO'"),
+        ),
+        Index(
+            "Uso_equipoId_activo_key",
+            "equipoId",
+            unique=True,
+            postgresql_where=text("\"estado\" = 'ACTIVO'"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
