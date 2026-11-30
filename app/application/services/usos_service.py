@@ -71,8 +71,10 @@ class UsosService:
             raise ConflictError("El uso ya fue finalizado")
         return await self.usos.finalize(usage_id)
 
-    async def mis_registros(self, alumno_id: int) -> list[Usage]:
-        return await self.usos.list_by_alumno(alumno_id)
+    async def mis_registros(
+        self, alumno_id: int, *, limit: int | None = None, offset: int = 0
+    ) -> list[Usage]:
+        return await self.usos.list_by_alumno(alumno_id, limit=limit, offset=offset)
 
     async def historial(self, equipo_id: int, alumno_id: int | None) -> list[Usage]:
         return await self.usos.list_history(equipo_id=equipo_id, alumno_id=alumno_id)

@@ -38,8 +38,11 @@ async def finalizar(
 async def mis_registros(
     user: AlumnoUser,
     service: Annotated[UsosService, Depends(get_usos_service)],
+    limit: int | None = Query(default=None, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=2_147_483_647),
 ) -> list[dict]:
-    usos = await service.mis_registros(user.user_id)
+    """HU-AL-05: paginado opcional; sin `limit` ni `offset` devuelve la lista completa."""
+    usos = await service.mis_registros(user.user_id, limit=limit, offset=offset)
     return [usage_public(usage) for usage in usos]
 
 

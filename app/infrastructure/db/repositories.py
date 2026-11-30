@@ -372,13 +372,20 @@ class SqlAlchemyUsageRepository:
         assert updated is not None
         return updated
 
-    async def list_by_alumno(self, alumno_id: int) -> list[Usage]:
+    async def list_by_alumno(
+        self, alumno_id: int, *, limit: int | None = None, offset: int = 0
+    ) -> list[Usage]:
+        # El id desempata inicios iguales: sin él las páginas podrían repetir u omitir usos.
         stmt = (
             select(Uso)
             .where(Uso.alumno_id == alumno_id)
             .options(selectinload(Uso.equipo), selectinload(Uso.alumno))
-            .order_by(Uso.inicio.desc())
+            .order_by(Uso.inicio.desc(), Uso.id.desc())
         )
+        if limit is not None:
+            stmt = stmt.limit(limit)
+        if offset:
+            stmt = stmt.offset(offset)
         result = await self.session.execute(stmt)
         return [_usage(row) for row in result.scalars().all()]
 
