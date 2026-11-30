@@ -16,6 +16,7 @@ from app.domain.entities import (
     UserSummary,
 )
 from app.domain.enums import EstadoIncidencia, EstadoUso, Rol
+from app.domain.exceptions import ConflictError
 from app.infrastructure.db.base import utcnow
 from app.infrastructure.db.models import Equipo, Incidencia, Uso, Usuario
 
@@ -53,6 +54,13 @@ def _summary(row: Usuario | None) -> UserSummary | None:
     if row is None:
         return None
     return UserSummary(id=row.id, username=row.username, full_name=row.full_name)
+
+
+_USAGE_UNIQUE_INDEXES = (
+    "Uso_alumnoId_idempotencyKey_key",
+    "Uso_alumnoId_activo_key",
+    "Uso_equipoId_activo_key",
+)
 
 
 def _usage(row: Uso) -> Usage:
@@ -343,13 +351,14 @@ class SqlAlchemyUsageRepository:
         self.session.add(row)
         try:
             await self.session.commit()
-        except IntegrityError:
+        except IntegrityError as exc:
             await self.session.rollback()
-            if idempotency_key is not None:
-                existing = await self.find_by_idempotency_key(alumno_id, idempotency_key)
-                if existing is not None:
-                    return existing
-            raise
+            if not any(name in str(exc.orig) for name in _USAGE_UNIQUE_INDEXES):
+                raise
+            raise ConflictError(
+                "El equipo ya está en uso o ya tiene un uso activo. "
+                "Finalícelo antes de registrar otro."
+            ) from exc
         created = await self.find_by_id(row.id)
         assert created is not None
         return created

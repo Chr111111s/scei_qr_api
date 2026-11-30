@@ -1,4 +1,4 @@
-from app.domain.entities import Usage
+from app.domain.entities import Equipment, Usage
 from app.domain.enums import EstadoUso
 from app.domain.exceptions import ConflictError, ForbiddenError, NotFoundError
 from app.domain.ports.repositories import EquipmentRepository, UsageRepository
@@ -21,32 +21,45 @@ class UsosService:
         if equipo is None or not equipo.activo:
             raise NotFoundError("QR no válido o equipo inactivo")
 
+        conflicto = await self._conflicto(equipo, alumno_id)
+        if conflicto is None:
+            try:
+                return await self.usos.create(
+                    alumno_id=alumno_id,
+                    equipo_id=equipo.id,
+                    idempotency_key=idempotency_key,
+                )
+            except ConflictError as exc:
+                # Otra petición simultánea se registró primero.
+                conflicto = await self._conflicto(equipo, alumno_id) or exc
+
+        # El conflicto puede ser este mismo registro, recién guardado por un reintento simultáneo.
+        if idempotency_key is not None:
+            existente = await self.usos.find_by_idempotency_key(alumno_id, idempotency_key)
+            if existente is not None:
+                return existente
+        raise conflicto
+
+    async def _conflicto(self, equipo: Equipment, alumno_id: int) -> ConflictError | None:
         uso_activo = await self.usos.find_active_by_alumno(alumno_id)
         if uso_activo is not None:
             if uso_activo.equipo_id == equipo.id:
-                message = (
+                return ConflictError(
                     "Ya tiene un uso activo para este equipo. Finalícelo antes de iniciar otro."
                 )
-            else:
-                codigo = uso_activo.equipo.codigo if uso_activo.equipo else uso_activo.equipo_id
-                message = (
-                    f'Ya tiene un uso activo del equipo "{codigo}". '
-                    "Finalícelo antes de escanear otro QR."
-                )
-            raise ConflictError(message)
+            codigo = uso_activo.equipo.codigo if uso_activo.equipo else uso_activo.equipo_id
+            return ConflictError(
+                f'Ya tiene un uso activo del equipo "{codigo}". '
+                "Finalícelo antes de escanear otro QR."
+            )
 
         uso_equipo = await self.usos.find_active_by_equipo(equipo.id)
         if uso_equipo is not None:
-            raise ConflictError(
+            return ConflictError(
                 f'El equipo "{equipo.codigo}" ya está en uso. '
                 "Finaliza el uso actual antes de registrar otro."
             )
-
-        return await self.usos.create(
-            alumno_id=alumno_id,
-            equipo_id=equipo.id,
-            idempotency_key=idempotency_key,
-        )
+        return None
 
     async def finalizar(self, usage_id: int, alumno_id: int) -> Usage:
         uso = await self.usos.find_by_id(usage_id)
