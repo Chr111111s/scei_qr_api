@@ -20,6 +20,8 @@ CLAVE = "Password123!"
 
 @dataclass
 class _Datos:
+    con_usos_id: int
+    equipo_id: int
     con_usos: str
     otro: str
     sin_usos: str
@@ -81,6 +83,8 @@ async def datos() -> AsyncIterator[_Datos]:
         usuarios = [alumno.id for alumno in alumnos]
         equipo_id = equipo.id
         resultado = _Datos(
+            con_usos_id=usuarios[0],
+            equipo_id=equipo_id,
             con_usos=alumnos[0].username,
             otro=alumnos[1].username,
             sin_usos=alumnos[2].username,
@@ -131,10 +135,58 @@ async def test_sin_parametros_devuelve_la_lista_completa(client, datos: _Datos) 
 async def test_las_paginas_recorren_todo_sin_repetir_ni_omitir(client, datos: _Datos) -> None:
     cabeceras = await _cabeceras(client, datos.con_usos)
 
-    paginas = [await _ids(client, cabeceras, limit=3, offset=offset) for offset in (0, 3, 6, 9)]
+    # Páginas de 2: un corte cae entre registros con el mismo inicio.
+    recibidos = pagina = await _ids(client, cabeceras, limit=2)
+    tamanos = [len(pagina)]
+    while pagina:
+        pagina = await _ids(client, cabeceras, limit=2, antesDeId=recibidos[-1])
+        recibidos = recibidos + pagina
+        tamanos.append(len(pagina))
 
-    assert [len(pagina) for pagina in paginas] == [3, 3, 1, 0]
-    assert sum(paginas, []) == datos.esperados
+    assert tamanos == [2, 2, 2, 1, 0]
+    assert recibidos == datos.esperados
+
+
+async def test_usos_nuevos_entre_paginas_no_mueven_el_limite(client, datos: _Datos) -> None:
+    cabeceras = await _cabeceras(client, datos.con_usos)
+    primera = await _ids(client, cabeceras, limit=3)
+
+    # Entran más usos nuevos que una página completa.
+    async with SessionLocal() as session:
+        futuro = utcnow() + timedelta(hours=1)
+        session.add_all(
+            [
+                Uso(
+                    alumno_id=datos.con_usos_id,
+                    equipo_id=datos.equipo_id,
+                    inicio=futuro + timedelta(minutes=i),
+                    fin=futuro + timedelta(minutes=i, seconds=30),
+                    estado=EstadoUso.FINALIZADO,
+                )
+                for i in range(4)
+            ]
+        )
+        await session.commit()
+
+    segunda = await _ids(client, cabeceras, limit=3, antesDeId=primera[-1])
+    tercera = await _ids(client, cabeceras, limit=3, antesDeId=segunda[-1])
+
+    assert primera + segunda + tercera == datos.esperados
+
+
+@pytest.mark.parametrize("ajeno", [True, False])
+async def test_antes_de_un_registro_ajeno_o_inexistente_responde_400(
+    client, datos: _Datos, ajeno: bool
+) -> None:
+    cabeceras = await _cabeceras(client, datos.con_usos)
+    antes_de_id = datos.ajenos[0] if ajeno else 2_147_483_647
+
+    response = await client.get(
+        RUTA, headers=cabeceras, params={"limit": 3, "antesDeId": antes_de_id}
+    )
+
+    assert response.status_code == 400
+    assert response.json()["message"] == "antesDeId inválido"
 
 
 async def test_solo_devuelve_los_registros_del_alumno_autenticado(client, datos: _Datos) -> None:
@@ -148,7 +200,7 @@ async def test_solo_devuelve_los_registros_del_alumno_autenticado(client, datos:
 async def test_sin_registros_devuelve_lista_vacia(client, datos: _Datos) -> None:
     cabeceras = await _cabeceras(client, datos.sin_usos)
 
-    assert await _ids(client, cabeceras, limit=20, offset=0) == []
+    assert await _ids(client, cabeceras, limit=20) == []
 
 
 @pytest.mark.parametrize(
@@ -157,8 +209,9 @@ async def test_sin_registros_devuelve_lista_vacia(client, datos: _Datos) -> None
         {"limit": 0},
         {"limit": 101},
         {"limit": "abc"},
-        {"limit": 20, "offset": -1},
-        {"limit": 20, "offset": 2_147_483_648},
+        {"limit": 20, "antesDeId": 0},
+        {"limit": 20, "antesDeId": 2_147_483_648},
+        {"limit": 20, "antesDeId": "abc"},
     ],
 )
 async def test_parametros_invalidos_responden_400(client, datos: _Datos, params: dict) -> None:

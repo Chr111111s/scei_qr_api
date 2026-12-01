@@ -1,6 +1,11 @@
 from app.domain.entities import Equipment, Usage
 from app.domain.enums import EstadoUso
-from app.domain.exceptions import ConflictError, ForbiddenError, NotFoundError
+from app.domain.exceptions import (
+    BadRequestError,
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+)
 from app.domain.ports.repositories import EquipmentRepository, UsageRepository
 
 
@@ -72,9 +77,14 @@ class UsosService:
         return await self.usos.finalize(usage_id)
 
     async def mis_registros(
-        self, alumno_id: int, *, limit: int | None = None, offset: int = 0
+        self, alumno_id: int, *, limit: int | None = None, antes_de_id: int | None = None
     ) -> list[Usage]:
-        return await self.usos.list_by_alumno(alumno_id, limit=limit, offset=offset)
+        if antes_de_id is not None:
+            limite = await self.usos.find_by_id(antes_de_id)
+            # Mismo error si no existe o es ajeno: no revela registros de otros alumnos.
+            if limite is None or limite.alumno_id != alumno_id:
+                raise BadRequestError("antesDeId inválido")
+        return await self.usos.list_by_alumno(alumno_id, limit=limit, antes_de_id=antes_de_id)
 
     async def historial(self, equipo_id: int, alumno_id: int | None) -> list[Usage]:
         return await self.usos.list_history(equipo_id=equipo_id, alumno_id=alumno_id)
