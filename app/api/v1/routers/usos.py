@@ -38,8 +38,15 @@ async def finalizar(
 async def mis_registros(
     user: AlumnoUser,
     service: Annotated[UsosService, Depends(get_usos_service)],
+    limit: int | None = Query(default=None, ge=1, le=100),
+    antes_de_id: int | None = Query(default=None, alias="antesDeId", ge=1, le=2_147_483_647),
 ) -> list[dict]:
-    usos = await service.mis_registros(user.user_id)
+    """HU-AL-05: paginado opcional; sin parámetros devuelve la lista completa.
+
+    `antesDeId` es el último registro recibido: la página siguiente continúa después de él
+    aunque entretanto se hayan registrado usos nuevos.
+    """
+    usos = await service.mis_registros(user.user_id, limit=limit, antes_de_id=antes_de_id)
     return [usage_public(usage) for usage in usos]
 
 

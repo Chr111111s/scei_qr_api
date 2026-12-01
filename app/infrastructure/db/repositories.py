@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -372,13 +372,22 @@ class SqlAlchemyUsageRepository:
         assert updated is not None
         return updated
 
-    async def list_by_alumno(self, alumno_id: int) -> list[Usage]:
+    async def list_by_alumno(
+        self, alumno_id: int, *, limit: int | None = None, antes_de_id: int | None = None
+    ) -> list[Usage]:
+        # El id desempata inicios iguales: sin él las páginas podrían repetir u omitir usos.
         stmt = (
             select(Uso)
             .where(Uso.alumno_id == alumno_id)
             .options(selectinload(Uso.equipo), selectinload(Uso.alumno))
-            .order_by(Uso.inicio.desc())
+            .order_by(Uso.inicio.desc(), Uso.id.desc())
         )
+        if antes_de_id is not None:
+            # El inicio se compara dentro de la base: la API lo redondea a milisegundos.
+            limite = select(Uso.inicio, Uso.id).where(Uso.id == antes_de_id).scalar_subquery()
+            stmt = stmt.where(tuple_(Uso.inicio, Uso.id) < limite)
+        if limit is not None:
+            stmt = stmt.limit(limit)
         result = await self.session.execute(stmt)
         return [_usage(row) for row in result.scalars().all()]
 
