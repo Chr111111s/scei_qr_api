@@ -114,11 +114,16 @@ def get_usos_service(
     return UsosService(usos, equipos)
 
 
+def get_storage() -> LocalStorage:
+    return LocalStorage()
+
+
 def get_incidencias_service(
     incidencias: SqlAlchemyIncidentRepository = Depends(get_incident_repository),
     equipos: SqlAlchemyEquipmentRepository = Depends(get_equipment_repository),
+    storage: LocalStorage = Depends(get_storage),
 ) -> IncidenciasService:
-    return IncidenciasService(incidencias, equipos)
+    return IncidenciasService(incidencias, equipos, storage)
 
 
 def get_reportes_service(
@@ -131,7 +136,3 @@ def get_notificaciones_service(
     users: SqlAlchemyUserRepository = Depends(get_user_repository),
 ) -> NotificacionesService:
     return NotificacionesService(users)
-
-
-def get_storage() -> LocalStorage:
-    return LocalStorage()

@@ -8,7 +8,7 @@ HTTP que consumía la aplicación Flutter:
 - Swagger: `/api/docs` · OpenAPI: `/api/openapi.json`
 - JWT HS256 de 8 h y roles `ADMIN`, `SOPORTE`, `ALUMNO`
 - Errores con el formato `{ statusCode, message, error, timestamp, path }`
-- Fotos servidas en `/uploads/incidencias/...`
+- Fotos de incidencias privadas: `GET /api/v1/incidencias/{id}/foto` con sesión
 
 ## Arquitectura
 
@@ -133,7 +133,10 @@ usos e incidencias).
 
 ## Notas de compatibilidad
 
-- `GET /uploads/...` es público, igual que en el backend anterior.
+- Las fotos ya no son públicas: solo las ven quien reportó, soporte y administración.
+  Se aceptan jpg, png y webp de hasta 5 MB y 25 megapíxeles, y se guardan como jpg sin
+  metadatos en `UPLOAD_DIR`. Con Docker, el volumen `uploads` las conserva: respáldalo
+  junto con la base. `STORAGE_DRIVER` solo admite `local`; otro valor impide arrancar.
 - Las transiciones de incidencias se validan con `PENDIENTE → EN_ATENCION → RESUELTA`.
 - `PATCH /incidencias/{id}/tomar` es atómico mediante `UPDATE ... WHERE estado='PENDIENTE'`.
 - Los duplicados de unicidad se traducen a `409 Conflict` en lugar de un `500` genérico.

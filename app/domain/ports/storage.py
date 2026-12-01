@@ -1,10 +1,13 @@
+from pathlib import Path
 from typing import Protocol
 
 
 class StoragePort(Protocol):
-    async def save_incident_photo(
-        self, *, original_name: str, content_type: str, data: bytes
-    ) -> str: ...
+    async def save_incident_photo(self, data: bytes) -> str: ...
+
+    async def delete_photo(self, url: str) -> None: ...
+
+    def photo_path(self, url: str) -> Path | None: ...
 
 
 class QrGeneratorPort(Protocol):

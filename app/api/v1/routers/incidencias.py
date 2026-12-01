@@ -1,13 +1,12 @@
-from functools import partial
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Path, Query, UploadFile
+from fastapi.responses import FileResponse
 
 from app.api.deps import (
     CurrentUser,
     get_current_user,
     get_incidencias_service,
-    get_storage,
     require_roles,
 )
 from app.api.schemas import CambiarEstadoRequest, RegistrarSolucionRequest
@@ -15,7 +14,6 @@ from app.api.serializers import incident_public
 from app.application.services.incidencias_service import IncidenciasService
 from app.domain.enums import EstadoIncidencia, Rol
 from app.domain.exceptions import BadRequestError
-from app.infrastructure.storage.local import LocalStorage
 
 router = APIRouter(prefix="/incidencias", tags=["incidencias"])
 AlumnoUser = Annotated[CurrentUser, Depends(require_roles(Rol.ALUMNO))]
@@ -31,7 +29,6 @@ _MAX_ID = 2_147_483_647
 async def crear(
     user: AlumnoUser,
     service: Annotated[IncidenciasService, Depends(get_incidencias_service)],
-    storage: Annotated[LocalStorage, Depends(get_storage)],
     equipo_id: Annotated[str, Form(alias="equipoId")],
     descripcion: Annotated[str, Form()],
     tipo: Annotated[str | None, Form()] = None,
@@ -46,13 +43,6 @@ async def crear(
     if not 1 <= parsed_equipment_id <= _MAX_ID:
         raise BadRequestError("equipoId inválido")
 
-    async def guardar_foto(archivo: UploadFile) -> str:
-        return await storage.save_incident_photo(
-            original_name=archivo.filename or "",
-            content_type=archivo.content_type or "",
-            data=await archivo.read(_MAX_READ_BYTES),
-        )
-
     incident = await service.crear(
         equipo_id=parsed_equipment_id,
         tipo=tipo,
@@ -60,7 +50,7 @@ async def crear(
         descripcion=descripcion,
         reportada_por_id=user.user_id,
         idempotency_key=idempotency_key,
-        guardar_foto=partial(guardar_foto, foto) if foto is not None else None,
+        foto=await foto.read(_MAX_READ_BYTES) if foto is not None else None,
     )
     return incident_public(incident)
 
@@ -123,6 +113,19 @@ async def detalle(
     service: Annotated[IncidenciasService, Depends(get_incidencias_service)],
 ) -> dict:
     return incident_public(await service.find_one(incident_id))
+
+
+@router.get("/{incident_id}/foto", response_class=FileResponse)
+async def foto_de_incidencia(
+    incident_id: Annotated[int, Path(ge=1, le=_MAX_ID)],
+    user: AuthenticatedUser,
+    service: Annotated[IncidenciasService, Depends(get_incidencias_service)],
+) -> FileResponse:
+    ruta = await service.foto(incident_id, user_id=user.user_id, rol=user.role)
+    return FileResponse(
+        ruta,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.patch("/{incident_id}/tomar")

@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,6 +29,14 @@ class Settings(BaseSettings):
         case_sensitive=False,
         extra="ignore",
     )
+
+    @field_validator("storage_driver")
+    @classmethod
+    def validar_storage_driver(cls, value: str) -> str:
+        driver = value.strip().lower()
+        if driver != "local":
+            raise ValueError(f'STORAGE_DRIVER="{value}" no está soportado. Usa "local".')
+        return driver
 
     @property
     def cors_origins(self) -> list[str]:
