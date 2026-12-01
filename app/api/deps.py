@@ -39,19 +39,27 @@ class CurrentUser:
     role: Rol
 
 
+def get_user_repository(session: AsyncSession = Depends(get_session)) -> SqlAlchemyUserRepository:
+    return SqlAlchemyUserRepository(session)
+
+
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    users: SqlAlchemyUserRepository = Depends(get_user_repository),
 ) -> CurrentUser:
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise UnauthorizedError()
     try:
         payload = decode_access_token(credentials.credentials)
         user_id = int(payload["sub"])
-        username = str(payload["username"])
-        role = Rol(payload["role"])
     except Exception as exc:
         raise UnauthorizedError() from exc
-    return CurrentUser(user_id=user_id, username=username, role=role)
+    # HU-ST-01: el token dura horas; una cuenta desactivada deja de servir de inmediato, y el rol
+    # es el vigente, no el que tenía al iniciar sesión.
+    user = await users.find_by_id(user_id)
+    if user is None or not user.activo:
+        raise UnauthorizedError()
+    return CurrentUser(user_id=user.id, username=user.username, role=user.rol)
 
 
 def require_roles(*roles: Rol) -> Callable[..., Awaitable[CurrentUser]]:
@@ -61,10 +69,6 @@ def require_roles(*roles: Rol) -> Callable[..., Awaitable[CurrentUser]]:
         return user
 
     return dependency
-
-
-def get_user_repository(session: AsyncSession = Depends(get_session)) -> SqlAlchemyUserRepository:
-    return SqlAlchemyUserRepository(session)
 
 
 def get_equipment_repository(

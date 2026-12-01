@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Path, Query, UploadFile
@@ -70,15 +71,36 @@ async def listar(
     service: Annotated[IncidenciasService, Depends(get_incidencias_service)],
     estado: EstadoIncidencia | None = Query(default=None),
     equipo_id: str | None = Query(default=None, alias="equipoId"),
+    laboratorio: str | None = Query(default=None, max_length=200),
+    desde: datetime | None = Query(default=None),
+    hasta: datetime | None = Query(default=None),
 ) -> list[dict]:
+    """HU-ST-02: pendientes primero, de la más antigua a la más reciente.
+
+    `desde` se incluye y `hasta` no: quien consulta envía los límites de su día local.
+    """
     parsed_equipment_id: int | None = None
     if equipo_id:
         try:
             parsed_equipment_id = int(equipo_id)
         except ValueError as exc:
             raise BadRequestError("equipoId inválido") from exc
-    incidents = await service.find_all(estado=estado, equipo_id=parsed_equipment_id)
+    incidents = await service.find_all(
+        estado=estado,
+        equipo_id=parsed_equipment_id,
+        laboratorio=laboratorio,
+        desde=desde,
+        hasta=hasta,
+    )
     return [incident_public(incident) for incident in incidents]
+
+
+@router.get("/laboratorios")
+async def laboratorios(
+    _: SupportOrAdminUser,
+    service: Annotated[IncidenciasService, Depends(get_incidencias_service)],
+) -> list[str]:
+    return await service.laboratorios()
 
 
 @router.get("/historial")

@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, or_, select, tuple_, update
+from sqlalchemy import case, func, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -494,16 +495,49 @@ class SqlAlchemyIncidentRepository:
         return [_incident(row) for row in result.scalars().all()]
 
     async def list_filtered(
-        self, *, estado: EstadoIncidencia | None, equipo_id: int | None
+        self,
+        *,
+        estado: EstadoIncidencia | None,
+        equipo_id: int | None,
+        laboratorio: str | None = None,
+        desde: datetime | None = None,
+        hasta: datetime | None = None,
     ) -> list[Incident]:
         stmt = select(Incidencia).options(*self._load_options())
         if estado is not None:
             stmt = stmt.where(Incidencia.estado == estado)
         if equipo_id is not None:
             stmt = stmt.where(Incidencia.equipo_id == equipo_id)
-        stmt = stmt.order_by(Incidencia.creada_en.desc())
+        if laboratorio is not None:
+            stmt = stmt.where(Incidencia.equipo.has(Equipo.laboratorio == laboratorio))
+        if desde is not None:
+            stmt = stmt.where(Incidencia.creada_en >= desde)
+        if hasta is not None:
+            stmt = stmt.where(Incidencia.creada_en < hasta)
+        resuelta = Incidencia.estado == EstadoIncidencia.RESUELTA
+        stmt = stmt.order_by(
+            case(
+                (Incidencia.estado == EstadoIncidencia.PENDIENTE, 0),
+                (resuelta, 2),
+                else_=1,
+            ),
+            # Lo que falta por atender, de lo más antiguo; lo resuelto, de lo más reciente.
+            case((resuelta, None), else_=Incidencia.creada_en),
+            Incidencia.creada_en.desc(),
+            Incidencia.id,
+        )
         result = await self.session.execute(stmt)
         return [_incident(row) for row in result.scalars().all()]
+
+    async def list_laboratories(self) -> list[str]:
+        stmt = (
+            select(Equipo.laboratorio)
+            .where(Equipo.laboratorio.is_not(None), func.trim(Equipo.laboratorio) != "")
+            .distinct()
+            .order_by(Equipo.laboratorio)
+        )
+        result = await self.session.execute(stmt)
+        return [laboratorio for laboratorio in result.scalars().all() if laboratorio]
 
     async def list_history(
         self, *, estado: EstadoIncidencia | None, tecnico_id: int | None
