@@ -15,7 +15,7 @@ from app.domain.entities import (
     User,
     UserSummary,
 )
-from app.domain.enums import EstadoIncidencia, EstadoUso, Rol
+from app.domain.enums import EstadoIncidencia, EstadoUso, Rol, TipoIncidencia
 from app.domain.exceptions import ConflictError
 from app.infrastructure.db.base import utcnow
 from app.infrastructure.db.models import Equipo, Incidencia, Uso, Usuario
@@ -93,6 +93,7 @@ def _incident(row: Incidencia) -> Incident:
         equipo=_equipment(row.equipo) if row.equipo is not None else None,
         reportada_por=_summary(row.reportada_por),
         atendida_por=_summary(row.atendida_por),
+        tipo=TipoIncidencia(row.tipo),
     )
 
 
@@ -421,26 +422,51 @@ class SqlAlchemyIncidentRepository:
         *,
         equipo_id: int,
         reportada_por_id: int,
+        tipo: TipoIncidencia,
         titulo: str,
         descripcion: str,
         foto_url: str | None,
+        idempotency_key: str | None = None,
     ) -> Incident:
         now = utcnow()
         row = Incidencia(
             equipo_id=equipo_id,
             reportada_por_id=reportada_por_id,
+            tipo=tipo,
             titulo=titulo,
             descripcion=descripcion,
             foto_url=foto_url,
             estado=EstadoIncidencia.PENDIENTE,
+            idempotency_key=idempotency_key,
             creada_en=now,
             actualizada_en=now,
         )
         self.session.add(row)
-        await self.session.commit()
+        try:
+            await self.session.commit()
+        except IntegrityError as exc:
+            await self.session.rollback()
+            if "Incidencia_reportadaPorId_idempotencyKey_key" not in str(exc.orig):
+                raise
+            raise ConflictError("El reporte ya fue registrado") from exc
         created = await self.find_by_id(row.id)
         assert created is not None
         return created
+
+    async def find_by_idempotency_key(
+        self, reportada_por_id: int, idempotency_key: str
+    ) -> Incident | None:
+        stmt = (
+            select(Incidencia)
+            .where(
+                Incidencia.reportada_por_id == reportada_por_id,
+                Incidencia.idempotency_key == idempotency_key,
+            )
+            .options(*self._load_options())
+        )
+        result = await self.session.execute(stmt)
+        row = result.scalar_one_or_none()
+        return _incident(row) if row else None
 
     async def find_by_id(self, incident_id: int) -> Incident | None:
         stmt = select(Incidencia).where(Incidencia.id == incident_id).options(*self._load_options())

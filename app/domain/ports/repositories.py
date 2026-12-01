@@ -7,7 +7,7 @@ from app.domain.entities import (
     Usage,
     User,
 )
-from app.domain.enums import EstadoIncidencia, Rol
+from app.domain.enums import EstadoIncidencia, Rol, TipoIncidencia
 
 
 class UserRepository(Protocol):
@@ -108,10 +108,16 @@ class IncidentRepository(Protocol):
         *,
         equipo_id: int,
         reportada_por_id: int,
+        tipo: TipoIncidencia,
         titulo: str,
         descripcion: str,
         foto_url: str | None,
+        idempotency_key: str | None = None,
     ) -> Incident: ...
+
+    async def find_by_idempotency_key(
+        self, reportada_por_id: int, idempotency_key: str
+    ) -> Incident | None: ...
 
     async def find_by_id(self, incident_id: int) -> Incident | None: ...
 

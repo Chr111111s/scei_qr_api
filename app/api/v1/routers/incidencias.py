@@ -1,3 +1,4 @@
+from functools import partial
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
@@ -23,6 +24,7 @@ SupportOrAdminUser = Annotated[CurrentUser, Depends(require_roles(Rol.SOPORTE, R
 AuthenticatedUser = Annotated[CurrentUser, Depends(get_current_user)]
 
 _MAX_READ_BYTES = 5 * 1024 * 1024 + 1
+_MAX_ID = 2_147_483_647
 
 
 @router.post("")
@@ -31,30 +33,34 @@ async def crear(
     service: Annotated[IncidenciasService, Depends(get_incidencias_service)],
     storage: Annotated[LocalStorage, Depends(get_storage)],
     equipo_id: Annotated[str, Form(alias="equipoId")],
-    titulo: Annotated[str, Form()],
     descripcion: Annotated[str, Form()],
+    tipo: Annotated[str | None, Form()] = None,
+    titulo: Annotated[str | None, Form()] = None,
+    idempotency_key: Annotated[str | None, Form(alias="idempotencyKey")] = None,
     foto: Annotated[UploadFile | None, File()] = None,
 ) -> dict:
     try:
         parsed_equipment_id = int(equipo_id)
     except ValueError as exc:
         raise BadRequestError("equipoId inválido") from exc
+    if not 1 <= parsed_equipment_id <= _MAX_ID:
+        raise BadRequestError("equipoId inválido")
 
-    foto_url: str | None = None
-    if foto is not None:
-        data = await foto.read(_MAX_READ_BYTES)
-        foto_url = await storage.save_incident_photo(
-            original_name=foto.filename or "",
-            content_type=foto.content_type or "",
-            data=data,
+    async def guardar_foto(archivo: UploadFile) -> str:
+        return await storage.save_incident_photo(
+            original_name=archivo.filename or "",
+            content_type=archivo.content_type or "",
+            data=await archivo.read(_MAX_READ_BYTES),
         )
 
     incident = await service.crear(
         equipo_id=parsed_equipment_id,
+        tipo=tipo,
         titulo=titulo,
         descripcion=descripcion,
         reportada_por_id=user.user_id,
-        foto_url=foto_url,
+        idempotency_key=idempotency_key,
+        guardar_foto=partial(guardar_foto, foto) if foto is not None else None,
     )
     return incident_public(incident)
 

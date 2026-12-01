@@ -1,8 +1,13 @@
+from collections.abc import Awaitable, Callable
+
 from app.domain.entities import Incident
-from app.domain.enums import EstadoIncidencia
-from app.domain.exceptions import ConflictError, NotFoundError
+from app.domain.enums import EstadoIncidencia, TipoIncidencia
+from app.domain.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.domain.ports.repositories import EquipmentRepository, IncidentRepository
 from app.domain.rules import estados_permitidos
+
+MAX_DESCRIPCION = 500
+MAX_CLAVE = 128
 
 
 class IncidenciasService:
@@ -18,21 +23,73 @@ class IncidenciasService:
         self,
         *,
         equipo_id: int,
-        titulo: str,
         descripcion: str,
         reportada_por_id: int,
-        foto_url: str | None,
+        tipo: str | None = None,
+        titulo: str | None = None,
+        idempotency_key: str | None = None,
+        guardar_foto: Callable[[], Awaitable[str]] | None = None,
     ) -> Incident:
+        """HU-AL-06. La foto se guarda al final para no dejar archivos de reportes rechazados."""
+        tipo_valido, titulo_valido = self._tipo_y_titulo(tipo, titulo)
+        texto = self._texto(descripcion, "La descripción")
+        if len(texto) > MAX_DESCRIPCION:
+            raise BadRequestError(f"La descripción admite hasta {MAX_DESCRIPCION} caracteres")
+        clave = (idempotency_key or "").strip() or None
+        if clave is not None and (len(clave) > MAX_CLAVE or "\x00" in clave):
+            raise BadRequestError("idempotencyKey inválida")
+
+        # Un reintento devuelve el reporte ya creado, aunque el equipo se diera de baja después.
+        if clave is not None:
+            existente = await self.incidencias.find_by_idempotency_key(reportada_por_id, clave)
+            if existente is not None:
+                return existente
+
         equipo = await self.equipos.find_by_id(equipo_id)
-        if equipo is None:
-            raise NotFoundError(f"Equipo {equipo_id} no encontrado")
-        return await self.incidencias.create(
-            equipo_id=equipo_id,
-            reportada_por_id=reportada_por_id,
-            titulo=titulo,
-            descripcion=descripcion,
-            foto_url=foto_url,
-        )
+        if equipo is None or not equipo.activo:
+            raise NotFoundError("El equipo no existe o está dado de baja")
+
+        foto_url = await guardar_foto() if guardar_foto is not None else None
+        try:
+            return await self.incidencias.create(
+                equipo_id=equipo_id,
+                reportada_por_id=reportada_por_id,
+                tipo=tipo_valido,
+                titulo=titulo_valido,
+                descripcion=texto,
+                foto_url=foto_url,
+                idempotency_key=clave,
+            )
+        except ConflictError:
+            # Un reintento simultáneo con la misma clave se guardó primero.
+            if clave is not None:
+                existente = await self.incidencias.find_by_idempotency_key(reportada_por_id, clave)
+                if existente is not None:
+                    return existente
+            raise
+
+    @staticmethod
+    def _texto(valor: str | None, campo: str) -> str:
+        texto = (valor or "").strip()
+        if not texto or "\x00" in texto:
+            raise BadRequestError(f"{campo} es un campo obligatorio")
+        return texto
+
+    @classmethod
+    def _tipo_y_titulo(cls, tipo: str | None, titulo: str | None) -> tuple[TipoIncidencia, str]:
+        if tipo is None:
+            # Clientes anteriores a HU-AL-06 solo envían el título.
+            if titulo is None:
+                raise BadRequestError("El tipo de problema es un campo obligatorio")
+            return TipoIncidencia.OTRO, cls._texto(titulo, "El título")
+        try:
+            valido = TipoIncidencia(tipo.strip().upper())
+        except ValueError as exc:
+            raise BadRequestError("Tipo de problema inválido") from exc
+        if titulo is not None and titulo.strip():
+            return valido, cls._texto(titulo, "El título")
+        etiquetas = {TipoIncidencia.PERIFERICOS: "Periféricos"}
+        return valido, etiquetas.get(valido, valido.value.capitalize())
 
     async def mis_reportes(self, user_id: int) -> list[Incident]:
         return await self.incidencias.list_by_reporter(user_id)
