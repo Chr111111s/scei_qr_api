@@ -4,6 +4,7 @@ from app.domain.entities import (
     Equipment,
     EquipmentUsageCount,
     Incident,
+    IncidentChange,
     Usage,
     User,
 )
@@ -131,11 +132,22 @@ class IncidentRepository(Protocol):
         self, *, estado: EstadoIncidencia | None, tecnico_id: int | None
     ) -> list[Incident]: ...
 
+    async def list_changes(self, incident_id: int) -> list[IncidentChange]: ...
+
     async def take(self, incident_id: int, tecnico_id: int) -> bool: ...
 
-    async def change_state(self, incident_id: int, estado: EstadoIncidencia) -> Incident: ...
+    async def change_state(
+        self,
+        incident_id: int,
+        *,
+        anterior: EstadoIncidencia,
+        nuevo: EstadoIncidencia,
+        autor_id: int,
+    ) -> bool: ...
 
-    async def add_solution(self, incident_id: int, solucion: str, tecnico_id: int) -> Incident: ...
+    async def add_solution(
+        self, incident_id: int, solucion: str, *, tecnico_id: int, autor_id: int
+    ) -> bool: ...
 
 
 class ReportRepository(Protocol):
