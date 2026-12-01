@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from app.domain.enums import EstadoIncidencia, EstadoUso, Rol
+from app.domain.enums import EstadoIncidencia, EstadoUso, Rol, TipoIncidencia
 
 
 @dataclass(frozen=True)
@@ -67,6 +67,12 @@ class Incident:
     equipo: Equipment | None = None
     reportada_por: UserSummary | None = None
     atendida_por: UserSummary | None = None
+    tipo: TipoIncidencia = TipoIncidencia.OTRO
+
+    @property
+    def folio(self) -> str:
+        """Único porque incluye el id; el año es el de creación y no reinicia la numeración."""
+        return f"INC-{self.creada_en.year}-{self.id:04d}"
 
 
 @dataclass(frozen=True)

@@ -16,3 +16,11 @@ class EstadoIncidencia(StrEnum):
     PENDIENTE = "PENDIENTE"
     EN_ATENCION = "EN_ATENCION"
     RESUELTA = "RESUELTA"
+
+
+class TipoIncidencia(StrEnum):
+    HARDWARE = "HARDWARE"
+    SOFTWARE = "SOFTWARE"
+    RED = "RED"
+    PERIFERICOS = "PERIFERICOS"
+    OTRO = "OTRO"

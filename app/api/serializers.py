@@ -85,6 +85,8 @@ def incident_public(incident: Incident) -> dict[str, Any]:
         "equipoId": incident.equipo_id,
         "reportadaPorId": incident.reportada_por_id,
         "atendidaPorId": incident.atendida_por_id,
+        "folio": incident.folio,
+        "tipo": incident.tipo.value,
         "titulo": incident.titulo,
         "descripcion": incident.descripcion,
         "fotoUrl": incident.foto_url,

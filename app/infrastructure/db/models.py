@@ -17,7 +17,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.domain.enums import EstadoIncidencia, EstadoUso, Rol
+from app.domain.enums import EstadoIncidencia, EstadoUso, Rol, TipoIncidencia
 from app.infrastructure.db.base import Base, utcnow
 
 
@@ -130,6 +130,13 @@ class Incidencia(Base):
     __table_args__ = (
         Index("Incidencia_estado_idx", "estado"),
         Index("Incidencia_equipoId_idx", "equipoId"),
+        Index(
+            "Incidencia_reportadaPorId_idempotencyKey_key",
+            "reportadaPorId",
+            "idempotencyKey",
+            unique=True,
+            postgresql_where=text('"idempotencyKey" IS NOT NULL'),
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -145,6 +152,12 @@ class Incidencia(Base):
         "atendidaPorId",
         ForeignKey("Usuario.id", ondelete="SET NULL", onupdate="CASCADE"),
     )
+    tipo: Mapped[TipoIncidencia] = mapped_column(
+        _enum_type(TipoIncidencia, "TipoIncidencia"),
+        nullable=False,
+        default=TipoIncidencia.OTRO,
+        server_default=TipoIncidencia.OTRO.value,
+    )
     titulo: Mapped[str] = mapped_column(Text, nullable=False)
     descripcion: Mapped[str] = mapped_column(Text, nullable=False)
     foto_url: Mapped[str | None] = mapped_column("fotoUrl", Text)
@@ -154,6 +167,7 @@ class Incidencia(Base):
         default=EstadoIncidencia.PENDIENTE,
     )
     solucion: Mapped[str | None] = mapped_column(Text)
+    idempotency_key: Mapped[str | None] = mapped_column("idempotencyKey", Text)
     creada_en: Mapped[datetime] = mapped_column(
         "creadaEn", DateTime(timezone=False), nullable=False, server_default=func.now()
     )
