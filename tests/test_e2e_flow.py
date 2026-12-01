@@ -25,8 +25,8 @@ async def _limpiar_usos_activos_de_los_alumnos_demo():
 
 
 PNG_1X1 = bytes.fromhex(
-    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
-    "0000000d49444154789c6360000000020001e221bc330000000049454e44ae426082"
+    "89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de000000"
+    "0c49444154789c63f8cfc0000003010100c9fe92ef0000000049454e44ae426082"
 )
 
 
@@ -168,12 +168,15 @@ async def test_full_flow(client) -> None:
         incident_payload = incident.json()
         created_incident = incident_payload["id"]
         assert incident_payload["estado"] == "PENDIENTE"
-        assert incident_payload["fotoUrl"].startswith("/uploads/incidencias/")
-        uploaded_photo = incident_payload["fotoUrl"]
+        assert incident_payload["fotoUrl"] == f"/api/v1/incidencias/{created_incident}/foto"
+        async with SessionLocal() as session:
+            row = await session.get(Incidencia, created_incident)
+            assert row is not None
+            uploaded_photo = row.foto_url
 
-        photo = await client.get(uploaded_photo)
+        photo = await client.get(incident_payload["fotoUrl"], headers=_auth(soporte_token))
         assert photo.status_code == 200
-        assert photo.content == PNG_1X1
+        assert photo.headers["content-type"] == "image/jpeg"
 
         mine = await client.get("/api/v1/incidencias/mis-reportes", headers=_auth(alumno_token))
         assert mine.status_code == 200

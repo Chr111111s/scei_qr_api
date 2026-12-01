@@ -89,7 +89,8 @@ def incident_public(incident: Incident) -> dict[str, Any]:
         "tipo": incident.tipo.value,
         "titulo": incident.titulo,
         "descripcion": incident.descripcion,
-        "fotoUrl": incident.foto_url,
+        # La ruta del archivo es interna: la foto se pide con sesión.
+        "fotoUrl": f"/api/v1/incidencias/{incident.id}/foto" if incident.foto_url else None,
         "estado": incident.estado.value,
         "solucion": incident.solucion,
         "creadaEn": iso_timestamp(incident.creada_en),

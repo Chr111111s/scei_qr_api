@@ -3,7 +3,6 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 
 from app.api.errors import register_exception_handlers
 from app.api.v1.router import api_router
@@ -47,13 +46,6 @@ def create_app() -> FastAPI:
 
     register_exception_handlers(app)
     app.include_router(api_router, prefix="/api/v1")
-
-    settings.upload_path.mkdir(parents=True, exist_ok=True)
-    app.mount(
-        "/uploads",
-        StaticFiles(directory=str(settings.upload_path)),
-        name="uploads",
-    )
     return app
 
 

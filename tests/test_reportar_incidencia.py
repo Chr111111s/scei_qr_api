@@ -22,6 +22,7 @@ from app.infrastructure.db.repositories import (
     SqlAlchemyIncidentRepository,
 )
 from app.infrastructure.db.session import SessionLocal, engine
+from app.infrastructure.storage.local import LocalStorage
 from app.main import app
 
 RUTA = "/api/v1/incidencias"
@@ -289,7 +290,7 @@ async def test_reintentos_simultaneos_crean_un_solo_reporte(client, datos: _Dato
         async with SessionLocal() as session:
             repo = _IncidenciasEnBarrera(session)
             repo.barrera = barrera
-            yield IncidenciasService(repo, SqlAlchemyEquipmentRepository(session))
+            yield IncidenciasService(repo, SqlAlchemyEquipmentRepository(session), LocalStorage())
 
     app.dependency_overrides[get_incidencias_service] = servicio
     try:

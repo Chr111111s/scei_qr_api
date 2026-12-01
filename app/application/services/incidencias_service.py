@@ -1,9 +1,15 @@
-from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 from app.domain.entities import Incident
-from app.domain.enums import EstadoIncidencia, TipoIncidencia
-from app.domain.exceptions import BadRequestError, ConflictError, NotFoundError
+from app.domain.enums import EstadoIncidencia, Rol, TipoIncidencia
+from app.domain.exceptions import (
+    BadRequestError,
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+)
 from app.domain.ports.repositories import EquipmentRepository, IncidentRepository
+from app.domain.ports.storage import StoragePort
 from app.domain.rules import estados_permitidos
 
 MAX_DESCRIPCION = 500
@@ -15,9 +21,11 @@ class IncidenciasService:
         self,
         incidencias: IncidentRepository,
         equipos: EquipmentRepository,
+        storage: StoragePort,
     ) -> None:
         self.incidencias = incidencias
         self.equipos = equipos
+        self.storage = storage
 
     async def crear(
         self,
@@ -28,7 +36,7 @@ class IncidenciasService:
         tipo: str | None = None,
         titulo: str | None = None,
         idempotency_key: str | None = None,
-        guardar_foto: Callable[[], Awaitable[str]] | None = None,
+        foto: bytes | None = None,
     ) -> Incident:
         """HU-AL-06. La foto se guarda al final para no dejar archivos de reportes rechazados."""
         tipo_valido, titulo_valido = self._tipo_y_titulo(tipo, titulo)
@@ -49,7 +57,7 @@ class IncidenciasService:
         if equipo is None or not equipo.activo:
             raise NotFoundError("El equipo no existe o está dado de baja")
 
-        foto_url = await guardar_foto() if guardar_foto is not None else None
+        foto_url = await self.storage.save_incident_photo(foto) if foto is not None else None
         try:
             return await self.incidencias.create(
                 equipo_id=equipo_id,
@@ -60,13 +68,26 @@ class IncidenciasService:
                 foto_url=foto_url,
                 idempotency_key=clave,
             )
-        except ConflictError:
+        except Exception as exc:
+            # Sin reporte no debe quedar la foto.
+            if foto_url is not None:
+                await self.storage.delete_photo(foto_url)
             # Un reintento simultáneo con la misma clave se guardó primero.
-            if clave is not None:
+            if isinstance(exc, ConflictError) and clave is not None:
                 existente = await self.incidencias.find_by_idempotency_key(reportada_por_id, clave)
                 if existente is not None:
                     return existente
             raise
+
+    async def foto(self, incident_id: int, *, user_id: int, rol: Rol) -> Path:
+        """HU-AL-08: la foto solo la ven quien reportó, soporte y administración."""
+        incidencia = await self.find_one(incident_id)
+        if rol == Rol.ALUMNO and incidencia.reportada_por_id != user_id:
+            raise ForbiddenError("No puede ver la foto de este reporte")
+        ruta = self.storage.photo_path(incidencia.foto_url) if incidencia.foto_url else None
+        if ruta is None:
+            raise NotFoundError("El reporte no tiene foto")
+        return ruta
 
     @staticmethod
     def _texto(valor: str | None, campo: str) -> str:
