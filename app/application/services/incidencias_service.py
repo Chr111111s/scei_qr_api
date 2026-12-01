@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from pathlib import Path
 
 from app.domain.entities import Incident, IncidentChange
@@ -127,9 +128,36 @@ class IncidenciasService:
         return await self.incidencias.list_by_reporter(user_id)
 
     async def find_all(
-        self, *, estado: EstadoIncidencia | None, equipo_id: int | None
+        self,
+        *,
+        estado: EstadoIncidencia | None,
+        equipo_id: int | None,
+        laboratorio: str | None = None,
+        desde: datetime | None = None,
+        hasta: datetime | None = None,
     ) -> list[Incident]:
-        return await self.incidencias.list_filtered(estado=estado, equipo_id=equipo_id)
+        nombre = (laboratorio or "").strip() or None
+        if nombre is not None and "\x00" in nombre:
+            raise BadRequestError("laboratorio inválido")
+        inicio, fin = self._utc(desde), self._utc(hasta)
+        if inicio is not None and fin is not None and inicio >= fin:
+            raise BadRequestError("El rango de fechas no es válido")
+        return await self.incidencias.list_filtered(
+            estado=estado, equipo_id=equipo_id, laboratorio=nombre, desde=inicio, hasta=fin
+        )
+
+    async def laboratorios(self) -> list[str]:
+        return await self.incidencias.list_laboratories()
+
+    @staticmethod
+    def _utc(fecha: datetime | None) -> datetime | None:
+        """La base guarda UTC sin zona; una fecha sin zona ya se considera UTC."""
+        if fecha is None or fecha.tzinfo is None:
+            return fecha
+        try:
+            return fecha.astimezone(UTC).replace(tzinfo=None)
+        except OverflowError as exc:
+            raise BadRequestError("El rango de fechas no es válido") from exc
 
     async def find_one(self, incident_id: int) -> Incident:
         incidencia = await self.incidencias.find_by_id(incident_id)

@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Any, Protocol
 
 from app.domain.entities import (
@@ -125,8 +126,16 @@ class IncidentRepository(Protocol):
     async def list_by_reporter(self, user_id: int) -> list[Incident]: ...
 
     async def list_filtered(
-        self, *, estado: EstadoIncidencia | None, equipo_id: int | None
+        self,
+        *,
+        estado: EstadoIncidencia | None,
+        equipo_id: int | None,
+        laboratorio: str | None = None,
+        desde: datetime | None = None,
+        hasta: datetime | None = None,
     ) -> list[Incident]: ...
+
+    async def list_laboratories(self) -> list[str]: ...
 
     async def list_history(
         self, *, estado: EstadoIncidencia | None, tecnico_id: int | None
