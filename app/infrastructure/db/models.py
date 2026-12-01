@@ -186,3 +186,30 @@ class Incidencia(Base):
     atendida_por: Mapped[Usuario | None] = relationship(
         back_populates="incidencias_atendidas", foreign_keys=[atendida_por_id]
     )
+
+
+class IncidenciaCambio(Base):
+    __tablename__ = "IncidenciaCambio"
+    __table_args__ = (Index("IncidenciaCambio_incidenciaId_idx", "incidenciaId"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    incidencia_id: Mapped[int] = mapped_column(
+        "incidenciaId",
+        ForeignKey("Incidencia.id", ondelete="CASCADE", onupdate="CASCADE"),
+        nullable=False,
+    )
+    estado_anterior: Mapped[EstadoIncidencia | None] = mapped_column(
+        "estadoAnterior", _enum_type(EstadoIncidencia, "EstadoIncidencia")
+    )
+    estado_nuevo: Mapped[EstadoIncidencia] = mapped_column(
+        "estadoNuevo", _enum_type(EstadoIncidencia, "EstadoIncidencia"), nullable=False
+    )
+    usuario_id: Mapped[int | None] = mapped_column(
+        "usuarioId", ForeignKey("Usuario.id", ondelete="SET NULL", onupdate="CASCADE")
+    )
+    creado_en: Mapped[datetime] = mapped_column(
+        "creadoEn", DateTime(timezone=False), nullable=False
+    )
+
+    incidencia: Mapped[Incidencia] = relationship(foreign_keys=[incidencia_id])
+    usuario: Mapped[Usuario | None] = relationship(foreign_keys=[usuario_id])

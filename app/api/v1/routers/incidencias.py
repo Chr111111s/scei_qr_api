@@ -10,7 +10,7 @@ from app.api.deps import (
     require_roles,
 )
 from app.api.schemas import CambiarEstadoRequest, RegistrarSolucionRequest
-from app.api.serializers import incident_public
+from app.api.serializers import incident_detail, incident_public
 from app.application.services.incidencias_service import IncidenciasService
 from app.domain.enums import EstadoIncidencia, Rol
 from app.domain.exceptions import BadRequestError
@@ -108,11 +108,12 @@ async def historial(
 
 @router.get("/{incident_id}")
 async def detalle(
-    incident_id: int,
-    _: AuthenticatedUser,
+    incident_id: Annotated[int, Path(ge=1, le=_MAX_ID)],
+    user: AuthenticatedUser,
     service: Annotated[IncidenciasService, Depends(get_incidencias_service)],
 ) -> dict:
-    return incident_public(await service.find_one(incident_id))
+    incident, cambios = await service.detalle(incident_id, user_id=user.user_id, rol=user.role)
+    return incident_detail(incident, cambios)
 
 
 @router.get("/{incident_id}/foto", response_class=FileResponse)
@@ -141,10 +142,10 @@ async def tomar(
 async def cambiar_estado(
     incident_id: int,
     body: CambiarEstadoRequest,
-    _: SupportUser,
+    user: SupportUser,
     service: Annotated[IncidenciasService, Depends(get_incidencias_service)],
 ) -> dict:
-    return incident_public(await service.cambiar_estado(incident_id, body.estado))
+    return incident_public(await service.cambiar_estado(incident_id, body.estado, user.user_id))
 
 
 @router.patch("/{incident_id}/solucion")

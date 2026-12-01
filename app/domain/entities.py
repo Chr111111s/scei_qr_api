@@ -76,6 +76,16 @@ class Incident:
 
 
 @dataclass(frozen=True)
+class IncidentChange:
+    """Cambio de estado de una incidencia; `anterior` es nulo en la creación."""
+
+    anterior: EstadoIncidencia | None
+    nuevo: EstadoIncidencia
+    creado_en: datetime
+    usuario: UserSummary | None = None
+
+
+@dataclass(frozen=True)
 class EquipmentUsageCount:
     equipment: Equipment
     usos: int

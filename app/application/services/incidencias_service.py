@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from app.domain.entities import Incident
+from app.domain.entities import Incident, IncidentChange
 from app.domain.enums import EstadoIncidencia, Rol, TipoIncidencia
 from app.domain.exceptions import (
     BadRequestError,
@@ -81,9 +81,7 @@ class IncidenciasService:
 
     async def foto(self, incident_id: int, *, user_id: int, rol: Rol) -> Path:
         """HU-AL-08: la foto solo la ven quien reportó, soporte y administración."""
-        incidencia = await self.find_one(incident_id)
-        if rol == Rol.ALUMNO and incidencia.reportada_por_id != user_id:
-            raise ForbiddenError("No puede ver la foto de este reporte")
+        incidencia = await self._visible(incident_id, user_id=user_id, rol=rol)
         ruta = self.storage.photo_path(incidencia.foto_url) if incidencia.foto_url else None
         if ruta is None:
             raise NotFoundError("El reporte no tiene foto")
@@ -112,6 +110,19 @@ class IncidenciasService:
         etiquetas = {TipoIncidencia.PERIFERICOS: "Periféricos"}
         return valido, etiquetas.get(valido, valido.value.capitalize())
 
+    async def detalle(
+        self, incident_id: int, *, user_id: int, rol: Rol
+    ) -> tuple[Incident, list[IncidentChange]]:
+        """HU-AL-07: el reporte con su historial de estados."""
+        incidencia = await self._visible(incident_id, user_id=user_id, rol=rol)
+        return incidencia, await self.incidencias.list_changes(incident_id)
+
+    async def _visible(self, incident_id: int, *, user_id: int, rol: Rol) -> Incident:
+        incidencia = await self.find_one(incident_id)
+        if rol == Rol.ALUMNO and incidencia.reportada_por_id != user_id:
+            raise ForbiddenError("No puede consultar este reporte")
+        return incidencia
+
     async def mis_reportes(self, user_id: int) -> list[Incident]:
         return await self.incidencias.list_by_reporter(user_id)
 
@@ -133,7 +144,9 @@ class IncidenciasService:
             raise ConflictError("La incidencia ya fue tomada por otro técnico o cambió de estado")
         return await self.find_one(incident_id)
 
-    async def cambiar_estado(self, incident_id: int, estado: EstadoIncidencia) -> Incident:
+    async def cambiar_estado(
+        self, incident_id: int, estado: EstadoIncidencia, autor_id: int
+    ) -> Incident:
         incidencia = await self.find_one(incident_id)
         permitidas = estados_permitidos(incidencia.estado)
         if estado not in permitidas:
@@ -142,7 +155,10 @@ class IncidenciasService:
                 f"Transición no permitida: {incidencia.estado.value} → {estado.value}. "
                 f"Estados válidos desde aquí: {validas}"
             )
-        return await self.incidencias.change_state(incident_id, estado)
+        cambiada = await self.incidencias.change_state(
+            incident_id, anterior=incidencia.estado, nuevo=estado, autor_id=autor_id
+        )
+        return await self._actualizada(incident_id, cambiada)
 
     async def registrar_solucion(
         self, incident_id: int, solucion: str, tecnico_id: int
@@ -154,7 +170,15 @@ class IncidenciasService:
                 f"Estado actual: {incidencia.estado.value}."
             )
         effective_technician = incidencia.atendida_por_id or tecnico_id
-        return await self.incidencias.add_solution(incident_id, solucion, effective_technician)
+        resuelta = await self.incidencias.add_solution(
+            incident_id, solucion, tecnico_id=effective_technician, autor_id=tecnico_id
+        )
+        return await self._actualizada(incident_id, resuelta)
+
+    async def _actualizada(self, incident_id: int, cambiada: bool) -> Incident:
+        if not cambiada:
+            raise ConflictError("La incidencia cambió de estado. Actualice e inténtelo de nuevo")
+        return await self.find_one(incident_id)
 
     async def historial(
         self, *, estado: EstadoIncidencia | None, tecnico_id: int | None

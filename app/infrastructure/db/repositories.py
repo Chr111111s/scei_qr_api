@@ -11,6 +11,7 @@ from app.domain.entities import (
     Equipment,
     EquipmentUsageCount,
     Incident,
+    IncidentChange,
     Usage,
     User,
     UserSummary,
@@ -18,7 +19,7 @@ from app.domain.entities import (
 from app.domain.enums import EstadoIncidencia, EstadoUso, Rol, TipoIncidencia
 from app.domain.exceptions import ConflictError
 from app.infrastructure.db.base import utcnow
-from app.infrastructure.db.models import Equipo, Incidencia, Uso, Usuario
+from app.infrastructure.db.models import Equipo, Incidencia, IncidenciaCambio, Uso, Usuario
 
 
 def _user(row: Usuario) -> User:
@@ -442,6 +443,14 @@ class SqlAlchemyIncidentRepository:
             actualizada_en=now,
         )
         self.session.add(row)
+        self.session.add(
+            IncidenciaCambio(
+                incidencia=row,
+                estado_nuevo=EstadoIncidencia.PENDIENTE,
+                usuario_id=reportada_por_id,
+                creado_en=now,
+            )
+        )
         try:
             await self.session.commit()
         except IntegrityError as exc:
@@ -508,49 +517,90 @@ class SqlAlchemyIncidentRepository:
         result = await self.session.execute(stmt)
         return [_incident(row) for row in result.scalars().all()]
 
+    async def list_changes(self, incident_id: int) -> list[IncidentChange]:
+        # El id respeta el orden real: cada cambio espera a que termine el anterior.
+        stmt = (
+            select(IncidenciaCambio)
+            .where(IncidenciaCambio.incidencia_id == incident_id)
+            .options(selectinload(IncidenciaCambio.usuario))
+            .order_by(IncidenciaCambio.id)
+        )
+        result = await self.session.execute(stmt)
+        return [
+            IncidentChange(
+                anterior=EstadoIncidencia(row.estado_anterior) if row.estado_anterior else None,
+                nuevo=EstadoIncidencia(row.estado_nuevo),
+                creado_en=row.creado_en,
+                usuario=_summary(row.usuario) if row.usuario is not None else None,
+            )
+            for row in result.scalars().all()
+        ]
+
     async def take(self, incident_id: int, tecnico_id: int) -> bool:
+        return await self._cambiar(
+            incident_id,
+            anterior=EstadoIncidencia.PENDIENTE,
+            nuevo=EstadoIncidencia.EN_ATENCION,
+            autor_id=tecnico_id,
+            atendida_por_id=tecnico_id,
+        )
+
+    async def change_state(
+        self,
+        incident_id: int,
+        *,
+        anterior: EstadoIncidencia,
+        nuevo: EstadoIncidencia,
+        autor_id: int,
+    ) -> bool:
+        return await self._cambiar(incident_id, anterior=anterior, nuevo=nuevo, autor_id=autor_id)
+
+    async def add_solution(
+        self, incident_id: int, solucion: str, *, tecnico_id: int, autor_id: int
+    ) -> bool:
+        return await self._cambiar(
+            incident_id,
+            anterior=EstadoIncidencia.EN_ATENCION,
+            nuevo=EstadoIncidencia.RESUELTA,
+            autor_id=autor_id,
+            solucion=solucion,
+            atendida_por_id=tecnico_id,
+        )
+
+    async def _cambiar(
+        self,
+        incident_id: int,
+        *,
+        anterior: EstadoIncidencia,
+        nuevo: EstadoIncidencia,
+        autor_id: int,
+        **valores: Any,
+    ) -> bool:
+        """Cambia el estado y guarda su historial en la misma transacción.
+
+        Devuelve `False`, sin registrar nada, si otro cambio se adelantó.
+        """
+        ahora = utcnow()
         result = await self.session.execute(
             update(Incidencia)
-            .where(
-                Incidencia.id == incident_id,
-                Incidencia.estado == EstadoIncidencia.PENDIENTE,
-            )
-            .values(
-                estado=EstadoIncidencia.EN_ATENCION,
-                atendida_por_id=tecnico_id,
-                actualizada_en=utcnow(),
-            )
+            .where(Incidencia.id == incident_id, Incidencia.estado == anterior)
+            .values(estado=nuevo, actualizada_en=ahora, **valores)
             .returning(Incidencia.id)
         )
-        await self.session.commit()
-        return result.scalar_one_or_none() is not None
-
-    async def change_state(self, incident_id: int, estado: EstadoIncidencia) -> Incident:
-        await self.session.execute(
-            update(Incidencia)
-            .where(Incidencia.id == incident_id)
-            .values(estado=estado, actualizada_en=utcnow())
-        )
-        await self.session.commit()
-        updated = await self.find_by_id(incident_id)
-        assert updated is not None
-        return updated
-
-    async def add_solution(self, incident_id: int, solucion: str, tecnico_id: int) -> Incident:
-        await self.session.execute(
-            update(Incidencia)
-            .where(Incidencia.id == incident_id)
-            .values(
-                estado=EstadoIncidencia.RESUELTA,
-                solucion=solucion,
-                atendida_por_id=tecnico_id,
-                actualizada_en=utcnow(),
+        if result.scalar_one_or_none() is None:
+            await self.session.rollback()
+            return False
+        self.session.add(
+            IncidenciaCambio(
+                incidencia_id=incident_id,
+                estado_anterior=anterior,
+                estado_nuevo=nuevo,
+                usuario_id=autor_id,
+                creado_en=ahora,
             )
         )
         await self.session.commit()
-        updated = await self.find_by_id(incident_id)
-        assert updated is not None
-        return updated
+        return True
 
 
 class SqlAlchemyReportRepository:
