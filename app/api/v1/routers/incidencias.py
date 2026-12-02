@@ -10,7 +10,7 @@ from app.api.deps import (
     get_incidencias_service,
     require_roles,
 )
-from app.api.schemas import CambiarEstadoRequest, RegistrarSolucionRequest
+from app.api.schemas import AgregarNotaRequest, CambiarEstadoRequest, RegistrarSolucionRequest
 from app.api.serializers import incident_detail, incident_public
 from app.application.services.incidencias_service import IncidenciasService
 from app.domain.enums import EstadoIncidencia, Rol
@@ -137,8 +137,10 @@ async def detalle(
     user: AuthenticatedUser,
     service: Annotated[IncidenciasService, Depends(get_incidencias_service)],
 ) -> dict:
-    incident, cambios = await service.detalle(incident_id, user_id=user.user_id, rol=user.role)
-    return incident_detail(incident, cambios)
+    incident, cambios, notas = await service.detalle(
+        incident_id, user_id=user.user_id, rol=user.role
+    )
+    return incident_detail(incident, cambios, notas)
 
 
 @router.get("/{incident_id}/foto", response_class=FileResponse)
@@ -182,3 +184,20 @@ async def registrar_solucion(
 ) -> dict:
     incident = await service.registrar_solucion(incident_id, body.solucion, user.user_id)
     return incident_public(incident)
+
+
+@router.post("/{incident_id}/notas")
+async def agregar_nota(
+    incident_id: Annotated[int, Path(ge=1, le=_MAX_ID)],
+    body: AgregarNotaRequest,
+    user: SupportUser,
+    service: Annotated[IncidenciasService, Depends(get_incidencias_service)],
+) -> dict:
+    """HU-ST-06: responde el detalle completo para mostrar la nota en su lugar."""
+    await service.agregar_nota(
+        incident_id, body.texto, autor_id=user.user_id, idempotency_key=body.idempotency_key
+    )
+    incident, cambios, notas = await service.detalle(
+        incident_id, user_id=user.user_id, rol=user.role
+    )
+    return incident_detail(incident, cambios, notas)

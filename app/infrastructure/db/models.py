@@ -213,3 +213,37 @@ class IncidenciaCambio(Base):
 
     incidencia: Mapped[Incidencia] = relationship(foreign_keys=[incidencia_id])
     usuario: Mapped[Usuario | None] = relationship(foreign_keys=[usuario_id])
+
+
+class IncidenciaNota(Base):
+    """HU-ST-06: nota agregada después de resolver; no se edita ni se borra."""
+
+    __tablename__ = "IncidenciaNota"
+    __table_args__ = (
+        Index("IncidenciaNota_incidenciaId_idx", "incidenciaId"),
+        Index(
+            "IncidenciaNota_incidenciaId_autorId_idempotencyKey_key",
+            "incidenciaId",
+            "autorId",
+            "idempotencyKey",
+            unique=True,
+            postgresql_where=text('"idempotencyKey" IS NOT NULL'),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    incidencia_id: Mapped[int] = mapped_column(
+        "incidenciaId",
+        ForeignKey("Incidencia.id", ondelete="CASCADE", onupdate="CASCADE"),
+        nullable=False,
+    )
+    autor_id: Mapped[int | None] = mapped_column(
+        "autorId", ForeignKey("Usuario.id", ondelete="SET NULL", onupdate="CASCADE")
+    )
+    texto: Mapped[str] = mapped_column(Text, nullable=False)
+    idempotency_key: Mapped[str | None] = mapped_column("idempotencyKey", Text)
+    creada_en: Mapped[datetime] = mapped_column(
+        "creadaEn", DateTime(timezone=False), nullable=False
+    )
+
+    autor: Mapped[Usuario | None] = relationship(foreign_keys=[autor_id])

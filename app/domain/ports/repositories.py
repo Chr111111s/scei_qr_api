@@ -6,6 +6,7 @@ from app.domain.entities import (
     EquipmentUsageCount,
     Incident,
     IncidentChange,
+    IncidentNote,
     Usage,
     User,
 )
@@ -143,6 +144,16 @@ class IncidentRepository(Protocol):
     ) -> list[Incident]: ...
 
     async def list_changes(self, incident_id: int) -> list[IncidentChange]: ...
+
+    async def list_notes(self, incident_id: int) -> list[IncidentNote]: ...
+
+    async def find_note_by_key(
+        self, incident_id: int, autor_id: int, idempotency_key: str
+    ) -> IncidentNote | None: ...
+
+    async def add_note(
+        self, incident_id: int, *, autor_id: int, texto: str, idempotency_key: str | None
+    ) -> IncidentNote: ...
 
     async def take(self, incident_id: int, tecnico_id: int) -> bool: ...
 

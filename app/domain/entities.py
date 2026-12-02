@@ -86,6 +86,16 @@ class IncidentChange:
 
 
 @dataclass(frozen=True)
+class IncidentNote:
+    """HU-ST-06: nota agregada a una incidencia resuelta."""
+
+    id: int
+    texto: str
+    creada_en: datetime
+    autor: UserSummary | None = None
+
+
+@dataclass(frozen=True)
 class EquipmentUsageCount:
     equipment: Equipment
     usos: int

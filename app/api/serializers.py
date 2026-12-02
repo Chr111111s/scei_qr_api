@@ -1,7 +1,15 @@
 from datetime import UTC, datetime
 from typing import Any, overload
 
-from app.domain.entities import Equipment, Incident, IncidentChange, Usage, User, UserSummary
+from app.domain.entities import (
+    Equipment,
+    Incident,
+    IncidentChange,
+    IncidentNote,
+    Usage,
+    User,
+    UserSummary,
+)
 
 
 def iso_timestamp(value: datetime | None) -> str | None:
@@ -101,7 +109,18 @@ def incident_public(incident: Incident) -> dict[str, Any]:
     }
 
 
-def incident_detail(incident: Incident, cambios: list[IncidentChange]) -> dict[str, Any]:
+def note_public(nota: IncidentNote) -> dict[str, Any]:
+    return {
+        "id": nota.id,
+        "texto": nota.texto,
+        "fecha": iso_timestamp(nota.creada_en),
+        "autor": user_summary(nota.autor),
+    }
+
+
+def incident_detail(
+    incident: Incident, cambios: list[IncidentChange], notas: list[IncidentNote]
+) -> dict[str, Any]:
     return {
         **incident_public(incident),
         "historial": [
@@ -113,4 +132,5 @@ def incident_detail(incident: Incident, cambios: list[IncidentChange]) -> dict[s
             }
             for cambio in cambios
         ],
+        "notas": [note_public(nota) for nota in notas],
     }
