@@ -135,6 +135,10 @@ class IncidentRepository(Protocol):
         desde: datetime | None = None,
         hasta: datetime | None = None,
         tecnico_id: int | None = None,
+        abiertas: bool = False,
+        por_resolucion: bool = False,
+        folio: tuple[int, int | None] | None = None,
+        texto: str | None = None,
     ) -> list[Incident]: ...
 
     async def list_laboratories(self) -> list[str]: ...

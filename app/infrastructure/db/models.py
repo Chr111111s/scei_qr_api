@@ -10,12 +10,13 @@ from sqlalchemy import (
     Integer,
     Text,
     func,
+    select,
     text,
 )
 from sqlalchemy import (
     Enum as SAEnum,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
 from app.domain.enums import EstadoIncidencia, EstadoUso, Rol, TipoIncidencia
 from app.infrastructure.db.base import Base, utcnow
@@ -213,6 +214,18 @@ class IncidenciaCambio(Base):
 
     incidencia: Mapped[Incidencia] = relationship(foreign_keys=[incidencia_id])
     usuario: Mapped[Usuario | None] = relationship(foreign_keys=[usuario_id])
+
+
+# HU-ST-07: cuándo se resolvió, según el historial (una resuelta ya no cambia).
+Incidencia.resuelta_en = column_property(  # type: ignore[attr-defined]
+    select(func.max(IncidenciaCambio.creado_en))
+    .where(
+        IncidenciaCambio.incidencia_id == Incidencia.id,
+        IncidenciaCambio.estado_nuevo == EstadoIncidencia.RESUELTA,
+    )
+    .correlate_except(IncidenciaCambio)
+    .scalar_subquery()
+)
 
 
 class IncidenciaNota(Base):
