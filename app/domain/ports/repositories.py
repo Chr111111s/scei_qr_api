@@ -133,6 +133,7 @@ class IncidentRepository(Protocol):
         laboratorio: str | None = None,
         desde: datetime | None = None,
         hasta: datetime | None = None,
+        tecnico_id: int | None = None,
     ) -> list[Incident]: ...
 
     async def list_laboratories(self) -> list[str]: ...

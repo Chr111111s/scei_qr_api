@@ -135,6 +135,7 @@ class IncidenciasService:
         laboratorio: str | None = None,
         desde: datetime | None = None,
         hasta: datetime | None = None,
+        tecnico_id: int | None = None,
     ) -> list[Incident]:
         nombre = (laboratorio or "").strip() or None
         if nombre is not None and "\x00" in nombre:
@@ -143,7 +144,12 @@ class IncidenciasService:
         if inicio is not None and fin is not None and inicio >= fin:
             raise BadRequestError("El rango de fechas no es válido")
         return await self.incidencias.list_filtered(
-            estado=estado, equipo_id=equipo_id, laboratorio=nombre, desde=inicio, hasta=fin
+            estado=estado,
+            equipo_id=equipo_id,
+            laboratorio=nombre,
+            desde=inicio,
+            hasta=fin,
+            tecnico_id=tecnico_id,
         )
 
     async def laboratorios(self) -> list[str]:
@@ -166,11 +172,31 @@ class IncidenciasService:
         return incidencia
 
     async def tomar(self, incident_id: int, tecnico_id: int) -> Incident:
+        """HU-ST-04: asigna la incidencia a un solo técnico.
+
+        Repetirla es correcto: quien perdió la respuesta no debe creer que la tomó otro.
+        """
         await self.find_one(incident_id)
-        taken = await self.incidencias.take(incident_id, tecnico_id)
-        if not taken:
-            raise ConflictError("La incidencia ya fue tomada por otro técnico o cambió de estado")
-        return await self.find_one(incident_id)
+        tomada = await self.incidencias.take(incident_id, tecnico_id)
+        actual = await self.find_one(incident_id)
+        if not tomada and not self._es_de(actual, tecnico_id):
+            raise ConflictError(self._motivo_no_disponible(actual))
+        return actual
+
+    @staticmethod
+    def _es_de(incidencia: Incident, tecnico_id: int) -> bool:
+        return (
+            incidencia.estado == EstadoIncidencia.EN_ATENCION
+            and incidencia.atendida_por_id == tecnico_id
+        )
+
+    @staticmethod
+    def _motivo_no_disponible(incidencia: Incident) -> str:
+        if incidencia.estado == EstadoIncidencia.RESUELTA:
+            return "La incidencia ya fue resuelta"
+        if incidencia.atendida_por is not None:
+            return f"La incidencia ya la tomó {incidencia.atendida_por.full_name}"
+        return "La incidencia cambió de estado. Actualice e inténtelo de nuevo"
 
     async def cambiar_estado(
         self, incident_id: int, estado: EstadoIncidencia, autor_id: int

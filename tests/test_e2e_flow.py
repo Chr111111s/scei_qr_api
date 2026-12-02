@@ -211,7 +211,9 @@ async def test_full_flow(client) -> None:
             f"/api/v1/incidencias/{created_incident}/tomar",
             headers=_auth(soporte_token),
         )
-        assert taken_again.status_code == 409
+        # HU-ST-04: repetirla el mismo técnico no es un conflicto.
+        assert taken_again.status_code == 200
+        assert taken_again.json()["atendidaPor"]["username"] == "soporte"
 
         invalid_transition = await client.patch(
             f"/api/v1/incidencias/{created_incident}/estado",

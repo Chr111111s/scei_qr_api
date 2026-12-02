@@ -502,6 +502,7 @@ class SqlAlchemyIncidentRepository:
         laboratorio: str | None = None,
         desde: datetime | None = None,
         hasta: datetime | None = None,
+        tecnico_id: int | None = None,
     ) -> list[Incident]:
         stmt = select(Incidencia).options(*self._load_options())
         if estado is not None:
@@ -514,6 +515,8 @@ class SqlAlchemyIncidentRepository:
             stmt = stmt.where(Incidencia.creada_en >= desde)
         if hasta is not None:
             stmt = stmt.where(Incidencia.creada_en < hasta)
+        if tecnico_id is not None:
+            stmt = stmt.where(Incidencia.atendida_por_id == tecnico_id)
         resuelta = Incidencia.estado == EstadoIncidencia.RESUELTA
         stmt = stmt.order_by(
             case(
@@ -571,13 +574,18 @@ class SqlAlchemyIncidentRepository:
         ]
 
     async def take(self, incident_id: int, tecnico_id: int) -> bool:
-        return await self._cambiar(
-            incident_id,
-            anterior=EstadoIncidencia.PENDIENTE,
-            nuevo=EstadoIncidencia.EN_ATENCION,
-            autor_id=tecnico_id,
-            atendida_por_id=tecnico_id,
-        )
+        # También una que quedó en atención sin técnico, para que no se pierda.
+        for anterior in (EstadoIncidencia.PENDIENTE, EstadoIncidencia.EN_ATENCION):
+            if await self._cambiar(
+                incident_id,
+                anterior=anterior,
+                nuevo=EstadoIncidencia.EN_ATENCION,
+                autor_id=tecnico_id,
+                solo_sin_tecnico=anterior == EstadoIncidencia.EN_ATENCION,
+                atendida_por_id=tecnico_id,
+            ):
+                return True
+        return False
 
     async def change_state(
         self,
@@ -587,7 +595,13 @@ class SqlAlchemyIncidentRepository:
         nuevo: EstadoIncidencia,
         autor_id: int,
     ) -> bool:
-        return await self._cambiar(incident_id, anterior=anterior, nuevo=nuevo, autor_id=autor_id)
+        # Nunca queda en atención sin responsable.
+        valores: dict[str, Any] = {}
+        if nuevo == EstadoIncidencia.EN_ATENCION:
+            valores["atendida_por_id"] = autor_id
+        return await self._cambiar(
+            incident_id, anterior=anterior, nuevo=nuevo, autor_id=autor_id, **valores
+        )
 
     async def add_solution(
         self, incident_id: int, solucion: str, *, tecnico_id: int, autor_id: int
@@ -608,6 +622,7 @@ class SqlAlchemyIncidentRepository:
         anterior: EstadoIncidencia,
         nuevo: EstadoIncidencia,
         autor_id: int,
+        solo_sin_tecnico: bool = False,
         **valores: Any,
     ) -> bool:
         """Cambia el estado y guarda su historial en la misma transacción.
@@ -615,9 +630,12 @@ class SqlAlchemyIncidentRepository:
         Devuelve `False`, sin registrar nada, si otro cambio se adelantó.
         """
         ahora = utcnow()
+        condiciones = [Incidencia.id == incident_id, Incidencia.estado == anterior]
+        if solo_sin_tecnico:
+            condiciones.append(Incidencia.atendida_por_id.is_(None))
         result = await self.session.execute(
             update(Incidencia)
-            .where(Incidencia.id == incident_id, Incidencia.estado == anterior)
+            .where(*condiciones)
             .values(estado=nuevo, actualizada_en=ahora, **valores)
             .returning(Incidencia.id)
         )
