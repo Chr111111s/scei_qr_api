@@ -193,9 +193,13 @@ async def test_dos_tecnicos_a_la_vez_solo_registran_un_cambio(
     # Los dos pasan las validaciones antes de que cualquiera guarde.
     barrera = asyncio.Barrier(2)
     original = SqlAlchemyIncidentRepository._cambiar
+    listas: set[int] = set()
 
     async def en_barrera(self, *args, **kwargs):
-        await barrera.wait()
+        # Solo la primera vez: quien llega tarde hace un segundo intento (HU-ST-04).
+        if id(self) not in listas:
+            listas.add(id(self))
+            await barrera.wait()
         return await original(self, *args, **kwargs)
 
     monkeypatch.setattr(SqlAlchemyIncidentRepository, "_cambiar", en_barrera)

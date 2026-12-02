@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Path, Query, UploadFile
 from fastapi.responses import FileResponse
@@ -67,17 +67,19 @@ async def mis_reportes(
 
 @router.get("")
 async def listar(
-    _: SupportOrAdminUser,
+    user: SupportOrAdminUser,
     service: Annotated[IncidenciasService, Depends(get_incidencias_service)],
     estado: EstadoIncidencia | None = Query(default=None),
     equipo_id: str | None = Query(default=None, alias="equipoId"),
     laboratorio: str | None = Query(default=None, max_length=200),
     desde: datetime | None = Query(default=None),
     hasta: datetime | None = Query(default=None),
+    asignadas: Literal["mias"] | None = Query(default=None),
 ) -> list[dict]:
     """HU-ST-02: pendientes primero, de la más antigua a la más reciente.
 
     `desde` se incluye y `hasta` no: quien consulta envía los límites de su día local.
+    `asignadas=mias` (HU-ST-04) usa la sesión, no un id enviado por el cliente.
     """
     parsed_equipment_id: int | None = None
     if equipo_id:
@@ -91,6 +93,7 @@ async def listar(
         laboratorio=laboratorio,
         desde=desde,
         hasta=hasta,
+        tecnico_id=user.user_id if asignadas == "mias" else None,
     )
     return [incident_public(incident) for incident in incidents]
 
