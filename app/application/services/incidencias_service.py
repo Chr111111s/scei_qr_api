@@ -14,6 +14,7 @@ from app.domain.ports.storage import StoragePort
 from app.domain.rules import estados_permitidos
 
 MAX_DESCRIPCION = 500
+MAX_SOLUCION = 2000
 MAX_CLAVE = 128
 
 
@@ -209,30 +210,62 @@ class IncidenciasService:
                 f"Transición no permitida: {incidencia.estado.value} → {estado.value}. "
                 f"Estados válidos desde aquí: {validas}"
             )
+        if estado == EstadoIncidencia.RESUELTA:
+            # HU-ST-06: resolverla exige la solución.
+            raise BadRequestError("Para marcarla como resuelta registra la solución aplicada")
         cambiada = await self.incidencias.change_state(
             incident_id, anterior=incidencia.estado, nuevo=estado, autor_id=autor_id
         )
-        return await self._actualizada(incident_id, cambiada)
+        if not cambiada:
+            raise ConflictError("La incidencia cambió de estado. Actualice e inténtelo de nuevo")
+        return await self.find_one(incident_id)
 
     async def registrar_solucion(
         self, incident_id: int, solucion: str, tecnico_id: int
     ) -> Incident:
-        incidencia = await self.find_one(incident_id)
-        if incidencia.estado != EstadoIncidencia.EN_ATENCION:
-            raise ConflictError(
-                "Solo puede registrarse solución en una incidencia EN_ATENCION. "
-                f"Estado actual: {incidencia.estado.value}."
-            )
-        effective_technician = incidencia.atendida_por_id or tecnico_id
-        resuelta = await self.incidencias.add_solution(
-            incident_id, solucion, tecnico_id=effective_technician, autor_id=tecnico_id
-        )
-        return await self._actualizada(incident_id, resuelta)
+        """HU-ST-05 y HU-ST-06: solo el técnico asignado la resuelve, con la solución.
 
-    async def _actualizada(self, incident_id: int, cambiada: bool) -> Incident:
-        if not cambiada:
+        Repetirla con la misma solución es correcto: quien perdió la respuesta no debe
+        creer que falló.
+        """
+        texto = (solucion or "").strip()
+        if not texto or "\x00" in texto:
+            raise BadRequestError("La solución es obligatoria")
+        if len(texto) > MAX_SOLUCION:
+            raise BadRequestError(f"La solución admite hasta {MAX_SOLUCION} caracteres")
+
+        incidencia = await self.find_one(incident_id)
+        if self._ya_resuelta(incidencia, tecnico_id, texto):
+            return incidencia
+        self._validar_resolucion(incidencia, tecnico_id)
+        resuelta = await self.incidencias.add_solution(
+            incident_id, texto, tecnico_id=tecnico_id, autor_id=tecnico_id
+        )
+        actual = await self.find_one(incident_id)
+        if not resuelta and not self._ya_resuelta(actual, tecnico_id, texto):
+            # Otro cambio se adelantó: se explica cómo quedó.
+            self._validar_resolucion(actual, tecnico_id)
             raise ConflictError("La incidencia cambió de estado. Actualice e inténtelo de nuevo")
-        return await self.find_one(incident_id)
+        return actual
+
+    @staticmethod
+    def _ya_resuelta(incidencia: Incident, tecnico_id: int, texto: str) -> bool:
+        return (
+            incidencia.estado == EstadoIncidencia.RESUELTA
+            and incidencia.atendida_por_id == tecnico_id
+            and incidencia.solucion == texto
+        )
+
+    @staticmethod
+    def _validar_resolucion(incidencia: Incident, tecnico_id: int) -> None:
+        if incidencia.estado == EstadoIncidencia.RESUELTA:
+            raise ConflictError("La incidencia ya fue resuelta")
+        if incidencia.estado == EstadoIncidencia.PENDIENTE:
+            raise ConflictError("Toma la incidencia antes de resolverla")
+        if incidencia.atendida_por_id is None:
+            raise ConflictError("Nadie atiende la incidencia. Tómala antes de resolverla")
+        if incidencia.atendida_por_id != tecnico_id:
+            raise ForbiddenError("Solo el técnico asignado puede resolver la incidencia")
 
     async def historial(
         self, *, estado: EstadoIncidencia | None, tecnico_id: int | None

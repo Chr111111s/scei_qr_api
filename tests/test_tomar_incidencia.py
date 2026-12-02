@@ -247,9 +247,9 @@ async def test_cambiar_estado_a_en_atencion_tambien_asigna(client, datos: _Datos
 
     assert response.status_code == 200
     assert response.json()["atendidaPorId"] == datos.ids["t1"]
-    # Resolverla por estado no cambia al responsable, aunque lo haga otro.
+    # Resolverla no cambia al responsable.
     await client.patch(
-        f"{RUTA}/{id_}/estado", headers=datos.cabeceras["t2"], json={"estado": "RESUELTA"}
+        f"{RUTA}/{id_}/solucion", headers=datos.cabeceras["t1"], json={"solucion": "Listo"}
     )
     assert (await _guardado(id_))[:2] == (RESUELTA, datos.ids["t1"])
 

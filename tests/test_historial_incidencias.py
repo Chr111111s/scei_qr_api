@@ -126,10 +126,7 @@ async def test_historial_completo_en_orden_y_con_autor(client, datos: _Datos) ->
     assert tomado["estado"] == "EN_ATENCION"
     assert tomado["solucion"] is None
 
-    # La resuelve otro técnico: el historial guarda a quien hizo cada cambio.
-    resuelta = await _accion(
-        client, datos, reporte, "solucion", quien="tecnico2", solucion="Cable cambiado"
-    )
+    resuelta = await _accion(client, datos, reporte, "solucion", solucion="Cable cambiado")
     assert resuelta.status_code == 200, resuelta.text
     final = await _detalle(client, datos, reporte)
     assert final["estado"] == "RESUELTA"
@@ -139,7 +136,7 @@ async def test_historial_completo_en_orden_y_con_autor(client, datos: _Datos) ->
     assert _pasos(final) == [
         (None, "PENDIENTE", datos.ids["alumno"]),
         ("PENDIENTE", "EN_ATENCION", datos.ids["tecnico1"]),
-        ("EN_ATENCION", "RESUELTA", datos.ids["tecnico2"]),
+        ("EN_ATENCION", "RESUELTA", datos.ids["tecnico1"]),
     ]
     fechas = [
         datetime.fromisoformat(c["fecha"]).replace(tzinfo=None) for c in final["historial"]
@@ -151,10 +148,14 @@ async def test_historial_completo_en_orden_y_con_autor(client, datos: _Datos) ->
 
 async def test_cambiar_estado_tambien_queda_en_el_historial(client, datos: _Datos) -> None:
     reporte = await _reportar(client, datos)
-    for estado in ("EN_ATENCION", "RESUELTA"):
-        response = await _accion(client, datos, reporte, "estado", estado=estado)
-        assert response.status_code == 200, response.text
-        assert response.json()["estado"] == estado
+    response = await _accion(client, datos, reporte, "estado", estado="EN_ATENCION")
+    assert response.status_code == 200, response.text
+    assert response.json()["estado"] == "EN_ATENCION"
+    # HU-ST-06: resolverla exige la solución.
+    sin_solucion = await _accion(client, datos, reporte, "estado", estado="RESUELTA")
+    assert sin_solucion.status_code == 400
+    response = await _accion(client, datos, reporte, "solucion", solucion="Listo")
+    assert response.json()["estado"] == "RESUELTA"
 
     assert _pasos(await _detalle(client, datos, reporte))[1:] == [
         ("PENDIENTE", "EN_ATENCION", datos.ids["tecnico1"]),
@@ -184,7 +185,13 @@ async def test_dos_tecnicos_a_la_vez_solo_registran_un_cambio(
     client, datos: _Datos, accion: str, monkeypatch
 ) -> None:
     reporte = await _reportar(client, datos)
-    cuerpos = {"tomar": {}, "estado": {"estado": "EN_ATENCION"}, "solucion": {"solucion": "x"}}
+    # Dos técnicos compiten por tomarla; solo el asignado puede resolverla (HU-ST-05), así que
+    # en la solución compiten dos envíos suyos con soluciones distintas.
+    envios = {
+        "tomar": [("tecnico1", {}), ("tecnico2", {})],
+        "estado": [(t, {"estado": "EN_ATENCION"}) for t in ("tecnico1", "tecnico2")],
+        "solucion": [("tecnico1", {"solucion": "x"}), ("tecnico1", {"solucion": "y"})],
+    }
     previos = 1
     if accion == "solucion":
         await _accion(client, datos, reporte, "tomar")
@@ -206,8 +213,8 @@ async def test_dos_tecnicos_a_la_vez_solo_registran_un_cambio(
     respuestas = await asyncio.wait_for(
         asyncio.gather(
             *(
-                _accion(client, datos, reporte, accion, quien=quien, **cuerpos[accion])
-                for quien in ("tecnico1", "tecnico2")
+                _accion(client, datos, reporte, accion, quien=quien, **cuerpo)
+                for quien, cuerpo in envios[accion]
             )
         ),
         timeout=60,
@@ -215,7 +222,7 @@ async def test_dos_tecnicos_a_la_vez_solo_registran_un_cambio(
 
     assert sorted(r.status_code for r in respuestas) == [200, 409]
     assert await _cambios(reporte["id"]) == previos + 1
-    ganador = "tecnico1" if respuestas[0].status_code == 200 else "tecnico2"
+    ganador = envios[accion][[r.status_code for r in respuestas].index(200)][0]
     assert _pasos(await _detalle(client, datos, reporte))[-1][2] == datos.ids[ganador]
 
 
