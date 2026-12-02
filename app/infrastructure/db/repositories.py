@@ -606,13 +606,14 @@ class SqlAlchemyIncidentRepository:
     async def add_solution(
         self, incident_id: int, solucion: str, *, tecnico_id: int, autor_id: int
     ) -> bool:
+        # Solo si sigue asignada a quien la resuelve, en la misma operación.
         return await self._cambiar(
             incident_id,
             anterior=EstadoIncidencia.EN_ATENCION,
             nuevo=EstadoIncidencia.RESUELTA,
             autor_id=autor_id,
+            solo_de=tecnico_id,
             solucion=solucion,
-            atendida_por_id=tecnico_id,
         )
 
     async def _cambiar(
@@ -623,6 +624,7 @@ class SqlAlchemyIncidentRepository:
         nuevo: EstadoIncidencia,
         autor_id: int,
         solo_sin_tecnico: bool = False,
+        solo_de: int | None = None,
         **valores: Any,
     ) -> bool:
         """Cambia el estado y guarda su historial en la misma transacción.
@@ -633,6 +635,8 @@ class SqlAlchemyIncidentRepository:
         condiciones = [Incidencia.id == incident_id, Incidencia.estado == anterior]
         if solo_sin_tecnico:
             condiciones.append(Incidencia.atendida_por_id.is_(None))
+        if solo_de is not None:
+            condiciones.append(Incidencia.atendida_por_id == solo_de)
         result = await self.session.execute(
             update(Incidencia)
             .where(*condiciones)
