@@ -104,6 +104,7 @@ def _incident(row: Incidencia) -> Incident:
         reportada_por=_summary(row.reportada_por),
         atendida_por=_summary(row.atendida_por),
         tipo=TipoIncidencia(row.tipo),
+        resuelta_en=getattr(row, "resuelta_en", None),
     )
 
 
@@ -520,20 +521,51 @@ class SqlAlchemyIncidentRepository:
         desde: datetime | None = None,
         hasta: datetime | None = None,
         tecnico_id: int | None = None,
+        abiertas: bool = False,
+        por_resolucion: bool = False,
+        folio: tuple[int, int | None] | None = None,
+        texto: str | None = None,
     ) -> list[Incident]:
         stmt = select(Incidencia).options(*self._load_options())
+        resuelta_en = Incidencia.resuelta_en  # type: ignore[attr-defined]
+        # HU-ST-07: el historial se consulta por la fecha de resolución.
+        fecha = resuelta_en if por_resolucion else Incidencia.creada_en
         if estado is not None:
             stmt = stmt.where(Incidencia.estado == estado)
+        if abiertas:
+            stmt = stmt.where(Incidencia.estado != EstadoIncidencia.RESUELTA)
         if equipo_id is not None:
             stmt = stmt.where(Incidencia.equipo_id == equipo_id)
         if laboratorio is not None:
             stmt = stmt.where(Incidencia.equipo.has(Equipo.laboratorio == laboratorio))
         if desde is not None:
-            stmt = stmt.where(Incidencia.creada_en >= desde)
+            stmt = stmt.where(fecha >= desde)
         if hasta is not None:
-            stmt = stmt.where(Incidencia.creada_en < hasta)
+            stmt = stmt.where(fecha < hasta)
         if tecnico_id is not None:
             stmt = stmt.where(Incidencia.atendida_por_id == tecnico_id)
+        if texto is not None:
+            # HU-ST-07: por folio o por el código o nombre del equipo.
+            patron = "%" + "".join("\\" + c if c in "\\%_" else c for c in texto) + "%"
+            coincide = [
+                Incidencia.equipo.has(
+                    or_(
+                        Equipo.codigo.ilike(patron, escape="\\"),
+                        Equipo.nombre.ilike(patron, escape="\\"),
+                    )
+                )
+            ]
+            if folio is not None:
+                numero, anio = folio
+                del_folio = Incidencia.id == numero
+                if anio is not None:
+                    del_folio = del_folio & (func.extract("year", Incidencia.creada_en) == anio)
+                coincide.append(del_folio)
+            stmt = stmt.where(or_(*coincide))
+        if por_resolucion:
+            stmt = stmt.order_by(resuelta_en.desc().nulls_last(), Incidencia.id.desc())
+            result = await self.session.execute(stmt)
+            return [_incident(row) for row in result.scalars().all()]
         resuelta = Incidencia.estado == EstadoIncidencia.RESUELTA
         stmt = stmt.order_by(
             case(

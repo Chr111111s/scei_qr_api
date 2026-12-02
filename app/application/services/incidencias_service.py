@@ -1,7 +1,8 @@
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 
-from app.domain.entities import Incident, IncidentChange, IncidentNote
+from app.domain.entities import Equipment, Incident, IncidentChange, IncidentNote
 from app.domain.enums import EstadoIncidencia, Rol, TipoIncidencia
 from app.domain.exceptions import (
     BadRequestError,
@@ -17,6 +18,10 @@ MAX_DESCRIPCION = 500
 MAX_SOLUCION = 2000
 MAX_NOTA = 1000
 MAX_CLAVE = 128
+MAX_BUSQUEDA = 100
+MAX_ID = 2_147_483_647
+# INC-2026-0005, 0005 o 5.
+_FOLIO = re.compile(r"(?:INC-(\d{4})-)?0*(\d{1,10})", re.IGNORECASE)
 
 
 class IncidenciasService:
@@ -180,7 +185,19 @@ class IncidenciasService:
         desde: datetime | None = None,
         hasta: datetime | None = None,
         tecnico_id: int | None = None,
+        abiertas: bool = False,
+        por_resolucion: bool = False,
+        busqueda: str | None = None,
     ) -> list[Incident]:
+        texto = (busqueda or "").strip() or None
+        if texto is not None and (len(texto) > MAX_BUSQUEDA or "\x00" in texto):
+            raise BadRequestError("Búsqueda inválida")
+        folio: tuple[int, int | None] | None = None
+        if texto is not None and (coincide := _FOLIO.fullmatch(texto)):
+            numero = int(coincide.group(2))
+            if 1 <= numero <= MAX_ID:
+                anio = coincide.group(1)
+                folio = (numero, int(anio) if anio else None)
         nombre = (laboratorio or "").strip() or None
         if nombre is not None and "\x00" in nombre:
             raise BadRequestError("laboratorio inválido")
@@ -194,7 +211,26 @@ class IncidenciasService:
             desde=inicio,
             hasta=fin,
             tecnico_id=tecnico_id,
+            abiertas=abiertas,
+            por_resolucion=por_resolucion,
+            folio=folio,
+            texto=texto,
         )
+
+    async def por_qr(self, qr_token: str) -> tuple[Equipment, list[Incident]]:
+        """HU-ST-09: el equipo escaneado y sus incidencias abiertas."""
+        token = qr_token.strip()
+        equipo = (
+            await self.equipos.find_by_qr_token(token)
+            if token and len(token) <= MAX_CLAVE and "\x00" not in token
+            else None
+        )
+        if equipo is None or not equipo.activo:
+            raise NotFoundError("QR no válido o equipo inactivo")
+        abiertas = await self.incidencias.list_filtered(
+            estado=None, equipo_id=equipo.id, abiertas=True
+        )
+        return equipo, abiertas
 
     async def laboratorios(self) -> list[str]:
         return await self.incidencias.list_laboratories()

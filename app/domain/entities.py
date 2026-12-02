@@ -68,6 +68,7 @@ class Incident:
     reportada_por: UserSummary | None = None
     atendida_por: UserSummary | None = None
     tipo: TipoIncidencia = TipoIncidencia.OTRO
+    resuelta_en: datetime | None = None
 
     @property
     def folio(self) -> str:

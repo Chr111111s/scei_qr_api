@@ -103,6 +103,7 @@ def incident_public(incident: Incident) -> dict[str, Any]:
         "solucion": incident.solucion,
         "creadaEn": iso_timestamp(incident.creada_en),
         "actualizadaEn": iso_timestamp(incident.actualizada_en),
+        "resueltaEn": iso_timestamp(incident.resuelta_en),
         "equipo": equipment_public(incident.equipo),
         "reportadaPor": user_summary(incident.reportada_por),
         "atendidaPor": user_summary(incident.atendida_por),

@@ -11,7 +11,7 @@ from app.api.deps import (
     require_roles,
 )
 from app.api.schemas import AgregarNotaRequest, CambiarEstadoRequest, RegistrarSolucionRequest
-from app.api.serializers import incident_detail, incident_public
+from app.api.serializers import equipment_public, incident_detail, incident_public
 from app.application.services.incidencias_service import IncidenciasService
 from app.domain.enums import EstadoIncidencia, Rol
 from app.domain.exceptions import BadRequestError
@@ -75,11 +75,16 @@ async def listar(
     desde: datetime | None = Query(default=None),
     hasta: datetime | None = Query(default=None),
     asignadas: Literal["mias"] | None = Query(default=None),
+    abiertas: bool = Query(default=False),
+    fecha_de: Literal["reporte", "resolucion"] = Query(default="reporte", alias="fechaDe"),
+    q: str | None = Query(default=None, max_length=100),
 ) -> list[dict]:
     """HU-ST-02: pendientes primero, de la más antigua a la más reciente.
 
     `desde` se incluye y `hasta` no: quien consulta envía los límites de su día local.
     `asignadas=mias` (HU-ST-04) usa la sesión, no un id enviado por el cliente.
+    HU-ST-07: `fechaDe=resolucion` filtra y ordena por la fecha de resolución, de la más
+    reciente a la más antigua; `q` busca por folio o por el código o nombre del equipo.
     """
     parsed_equipment_id: int | None = None
     if equipo_id:
@@ -94,8 +99,25 @@ async def listar(
         desde=desde,
         hasta=hasta,
         tecnico_id=user.user_id if asignadas == "mias" else None,
+        abiertas=abiertas,
+        por_resolucion=fecha_de == "resolucion",
+        busqueda=q,
     )
     return [incident_public(incident) for incident in incidents]
+
+
+@router.get("/qr/{qr_token}")
+async def por_qr(
+    qr_token: str,
+    _: SupportUser,
+    service: Annotated[IncidenciasService, Depends(get_incidencias_service)],
+) -> dict:
+    """HU-ST-09: el equipo escaneado y sus incidencias abiertas, pendientes primero."""
+    equipo, incidencias = await service.por_qr(qr_token)
+    return {
+        "equipo": equipment_public(equipo),
+        "incidencias": [incident_public(incident) for incident in incidencias],
+    }
 
 
 @router.get("/laboratorios")
