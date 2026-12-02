@@ -104,5 +104,18 @@ class RegistrarSolucionRequest(StrictModel):
     solucion: str = Field(min_length=1)
 
 
+class AgregarNotaRequest(StrictModel):
+    texto: str
+    idempotency_key: str | None = Field(default=None, alias="idempotencyKey", max_length=128)
+
+    @field_validator("idempotency_key", mode="before")
+    @classmethod
+    def normalizar_idempotency_key(cls, value: str | None) -> str | None:
+        if isinstance(value, str):
+            value = value.strip()
+            return value or None
+        return value
+
+
 class RegistrarTokenRequest(StrictModel):
     token: str = Field(min_length=1)

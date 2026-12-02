@@ -13,6 +13,7 @@ from app.domain.entities import (
     EquipmentUsageCount,
     Incident,
     IncidentChange,
+    IncidentNote,
     Usage,
     User,
     UserSummary,
@@ -20,7 +21,14 @@ from app.domain.entities import (
 from app.domain.enums import EstadoIncidencia, EstadoUso, Rol, TipoIncidencia
 from app.domain.exceptions import ConflictError
 from app.infrastructure.db.base import utcnow
-from app.infrastructure.db.models import Equipo, Incidencia, IncidenciaCambio, Uso, Usuario
+from app.infrastructure.db.models import (
+    Equipo,
+    Incidencia,
+    IncidenciaCambio,
+    IncidenciaNota,
+    Uso,
+    Usuario,
+)
 
 
 def _user(row: Usuario) -> User:
@@ -96,6 +104,15 @@ def _incident(row: Incidencia) -> Incident:
         reportada_por=_summary(row.reportada_por),
         atendida_por=_summary(row.atendida_por),
         tipo=TipoIncidencia(row.tipo),
+    )
+
+
+def _note(row: IncidenciaNota) -> IncidentNote:
+    return IncidentNote(
+        id=row.id,
+        texto=row.texto,
+        creada_en=row.creada_en,
+        autor=_summary(row.autor) if row.autor is not None else None,
     )
 
 
@@ -572,6 +589,57 @@ class SqlAlchemyIncidentRepository:
             )
             for row in result.scalars().all()
         ]
+
+    async def list_notes(self, incident_id: int) -> list[IncidentNote]:
+        stmt = (
+            select(IncidenciaNota)
+            .where(IncidenciaNota.incidencia_id == incident_id)
+            .options(selectinload(IncidenciaNota.autor))
+            .order_by(IncidenciaNota.id)
+        )
+        result = await self.session.execute(stmt)
+        return [_note(row) for row in result.scalars().all()]
+
+    async def find_note_by_key(
+        self, incident_id: int, autor_id: int, idempotency_key: str
+    ) -> IncidentNote | None:
+        stmt = (
+            select(IncidenciaNota)
+            .where(
+                IncidenciaNota.incidencia_id == incident_id,
+                IncidenciaNota.autor_id == autor_id,
+                IncidenciaNota.idempotency_key == idempotency_key,
+            )
+            .options(selectinload(IncidenciaNota.autor))
+        )
+        result = await self.session.execute(stmt)
+        row = result.scalar_one_or_none()
+        return _note(row) if row else None
+
+    async def add_note(
+        self, incident_id: int, *, autor_id: int, texto: str, idempotency_key: str | None
+    ) -> IncidentNote:
+        row = IncidenciaNota(
+            incidencia_id=incident_id,
+            autor_id=autor_id,
+            texto=texto,
+            idempotency_key=idempotency_key,
+            creada_en=utcnow(),
+        )
+        self.session.add(row)
+        try:
+            await self.session.commit()
+        except IntegrityError as exc:
+            await self.session.rollback()
+            if "IncidenciaNota_incidenciaId_autorId_idempotencyKey_key" not in str(exc.orig):
+                raise
+            raise ConflictError("La nota ya fue registrada") from exc
+        result = await self.session.execute(
+            select(IncidenciaNota)
+            .where(IncidenciaNota.id == row.id)
+            .options(selectinload(IncidenciaNota.autor))
+        )
+        return _note(result.scalar_one())
 
     async def take(self, incident_id: int, tecnico_id: int) -> bool:
         # También una que quedó en atención sin técnico, para que no se pierda.

@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
-from app.domain.entities import Incident, IncidentChange
+from app.domain.entities import Incident, IncidentChange, IncidentNote
 from app.domain.enums import EstadoIncidencia, Rol, TipoIncidencia
 from app.domain.exceptions import (
     BadRequestError,
@@ -15,6 +15,7 @@ from app.domain.rules import estados_permitidos
 
 MAX_DESCRIPCION = 500
 MAX_SOLUCION = 2000
+MAX_NOTA = 1000
 MAX_CLAVE = 128
 
 
@@ -114,10 +115,52 @@ class IncidenciasService:
 
     async def detalle(
         self, incident_id: int, *, user_id: int, rol: Rol
-    ) -> tuple[Incident, list[IncidentChange]]:
-        """HU-AL-07: el reporte con su historial de estados."""
+    ) -> tuple[Incident, list[IncidentChange], list[IncidentNote]]:
+        """HU-AL-07 y HU-ST-06: el reporte con su historial de estados y sus notas."""
         incidencia = await self._visible(incident_id, user_id=user_id, rol=rol)
-        return incidencia, await self.incidencias.list_changes(incident_id)
+        return (
+            incidencia,
+            await self.incidencias.list_changes(incident_id),
+            await self.incidencias.list_notes(incident_id),
+        )
+
+    async def agregar_nota(
+        self,
+        incident_id: int,
+        texto: str,
+        *,
+        autor_id: int,
+        idempotency_key: str | None = None,
+    ) -> IncidentNote:
+        """HU-ST-06: después de resolverla, lo nuevo se agrega como nota.
+
+        La solución no cambia. Repetir el envío con la misma clave devuelve la nota ya
+        guardada: quien perdió la respuesta no debe duplicarla.
+        """
+        nota = (texto or "").strip()
+        if not nota or "\x00" in nota:
+            raise BadRequestError("La nota es obligatoria")
+        if len(nota) > MAX_NOTA:
+            raise BadRequestError(f"La nota admite hasta {MAX_NOTA} caracteres")
+        clave = (idempotency_key or "").strip() or None
+        if clave is not None and (len(clave) > MAX_CLAVE or "\x00" in clave):
+            raise BadRequestError("idempotencyKey inválida")
+
+        # Una resuelta ya no cambia de estado: basta revisarlo antes de guardar.
+        incidencia = await self.find_one(incident_id)
+        if incidencia.estado != EstadoIncidencia.RESUELTA:
+            raise ConflictError("Solo se pueden agregar notas a incidencias resueltas")
+        try:
+            return await self.incidencias.add_note(
+                incident_id, autor_id=autor_id, texto=nota, idempotency_key=clave
+            )
+        except ConflictError:
+            # La clave ya se usó: es un reintento y se devuelve la nota guardada.
+            if clave is not None:
+                existente = await self.incidencias.find_note_by_key(incident_id, autor_id, clave)
+                if existente is not None:
+                    return existente
+            raise
 
     async def _visible(self, incident_id: int, *, user_id: int, rol: Rol) -> Incident:
         incidencia = await self.find_one(incident_id)
