@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.services.auth_service import AuthService
 from app.application.services.equipos_service import EquiposService
+from app.application.services.exportacion_service import ExportacionService
 from app.application.services.incidencias_service import IncidenciasService
 from app.application.services.notificaciones_service import NotificacionesService
 from app.application.services.reportes_service import ReportesService
@@ -25,6 +26,7 @@ from app.infrastructure.db.repositories import (
 from app.infrastructure.db.session import get_session
 from app.infrastructure.exports.pdf import PdfExporter
 from app.infrastructure.exports.qr_labels import QrLabelExporter
+from app.infrastructure.exports.tabla import TablaExporter
 from app.infrastructure.exports.xlsx import XlsxExporter
 from app.infrastructure.qr import QrCodeGenerator
 from app.infrastructure.storage.local import LocalStorage
@@ -128,6 +130,16 @@ def get_incidencias_service(
     storage: LocalStorage = Depends(get_storage),
 ) -> IncidenciasService:
     return IncidenciasService(incidencias, equipos, storage)
+
+
+def get_exportacion_service(
+    usos: UsosService = Depends(get_usos_service),
+    incidencias: IncidenciasService = Depends(get_incidencias_service),
+    equipos: SqlAlchemyEquipmentRepository = Depends(get_equipment_repository),
+    usuarios: SqlAlchemyUserRepository = Depends(get_user_repository),
+) -> ExportacionService:
+    """HU-AD-11."""
+    return ExportacionService(usos, incidencias, equipos, usuarios, TablaExporter())
 
 
 def get_reportes_service(

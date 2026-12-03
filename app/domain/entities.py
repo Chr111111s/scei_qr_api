@@ -105,6 +105,23 @@ class EquipmentUsageCount:
 
 
 @dataclass(frozen=True)
+class TablaExportable:
+    """HU-AD-11: una tabla ya filtrada y en texto, lista para CSV o PDF."""
+
+    titulo: str
+    generado: str
+    autor: str
+    filtros: list[tuple[str, str]]
+    orden: str
+    columnas: list[str]
+    filas: list[list[str]]
+    # Proporción del ancho de cada columna en el PDF.
+    anchos: list[float]
+    # Las últimas columnas que solo van en el CSV (textos largos).
+    solo_csv: int = 0
+
+
+@dataclass(frozen=True)
 class ReportData:
     equipos: list[EquipmentUsageCount]
     usos: list[Usage]

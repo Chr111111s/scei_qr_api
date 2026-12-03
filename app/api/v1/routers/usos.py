@@ -1,11 +1,12 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 
-from app.api.deps import CurrentUser, get_usos_service, require_roles
+from app.api.deps import CurrentUser, get_exportacion_service, get_usos_service, require_roles
 from app.api.schemas import IniciarUsoRequest
 from app.api.serializers import usage_public
+from app.application.services.exportacion_service import ExportacionService
 from app.application.services.usos_service import UsosService
 from app.domain.enums import Rol
 
@@ -93,3 +94,48 @@ async def historial(
         "pagina": pagina,
         "tamano": tamano,
     }
+
+
+@router.get("/historial/exportar")
+async def exportar_historial(
+    usuario: AdminUser,
+    service: Annotated[ExportacionService, Depends(get_exportacion_service)],
+    formato: Literal["pdf", "csv", "xlsx"] = Query(),
+    zona: int = Query(default=0, ge=-840, le=840),
+    equipo_id: int | None = Query(default=None, alias="equipoId", ge=1, le=MAX_ID),
+    alumno_id: int | None = Query(default=None, alias="alumnoId", ge=1, le=MAX_ID),
+    alumno: str | None = Query(default=None, max_length=100),
+    laboratorio: str | None = Query(default=None, max_length=200),
+    desde: datetime | None = Query(default=None),
+    hasta: datetime | None = Query(default=None),
+    orden: Literal["inicio", "fin", "duracion", "equipo", "laboratorio", "alumno"] = Query(
+        default="inicio"
+    ),
+    direccion: Literal["asc", "desc"] = Query(default="desc", alias="dir"),
+) -> Response:
+    """HU-AD-11: el historial filtrado completo (hasta 5000) en PDF o CSV.
+
+    Mismos filtros y orden que `/usos/historial`. `zona` es el desfase en minutos de la
+    hora local de quien exporta (por ejemplo, -360 para UTC-06:00).
+    """
+    contenido, nombre, tipo = await service.historial_uso(
+        autor_id=usuario.user_id,
+        formato=formato,
+        zona_minutos=zona,
+        equipo_id=equipo_id,
+        alumno_id=alumno_id,
+        alumno=alumno,
+        laboratorio=laboratorio,
+        desde=desde,
+        hasta=hasta,
+        orden=orden,
+        descendente=direccion == "desc",
+    )
+    return Response(
+        content=contenido,
+        media_type=tipo,
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": f'attachment; filename="{nombre}"',
+        },
+    )
