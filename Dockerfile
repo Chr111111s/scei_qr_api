@@ -14,7 +14,7 @@ COPY app ./app
 COPY alembic.ini ./
 COPY alembic ./alembic
 
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir ".[fcm]"
 
 RUN mkdir -p /app/uploads \
     && useradd --create-home --uid 10001 appuser \

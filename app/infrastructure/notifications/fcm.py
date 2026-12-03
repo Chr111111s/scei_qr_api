@@ -35,8 +35,10 @@ class FcmNotifier:
             service_account = json.loads(
                 base64.b64decode(self.settings.firebase_service_account).decode("utf-8")
             )
-            if not firebase_admin._apps:
-                firebase_admin.initialize_app(credentials.Cert(service_account))
+            try:
+                firebase_admin.get_app()
+            except ValueError:
+                firebase_admin.initialize_app(credentials.Certificate(service_account))
             self._messaging = messaging
             self.enabled = True
             logger.info("Firebase Admin inicializado: push habilitado.")
@@ -54,9 +56,16 @@ class FcmNotifier:
             return
 
         def _send() -> None:
-            self._messaging.send_each_for_multicast(
+            response = self._messaging.send_each_for_multicast(
                 messaging_multicast_message(tokens, message, incident_id)
             )
+            if response.failure_count:
+                logger.warning(
+                    "FCM: %s de %s envios fallaron (incidencia %s)",
+                    response.failure_count,
+                    len(tokens),
+                    incident_id,
+                )
 
         try:
             await to_thread.run_sync(_send)

@@ -1,7 +1,7 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
-from fastapi import Depends
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +26,7 @@ from app.infrastructure.db.session import get_session
 from app.infrastructure.exports.pdf import PdfExporter
 from app.infrastructure.exports.qr_labels import QrLabelExporter
 from app.infrastructure.exports.xlsx import XlsxExporter
+from app.infrastructure.notifications.fcm import FcmNotifier
 from app.infrastructure.qr import QrCodeGenerator
 from app.infrastructure.storage.local import LocalStorage
 
@@ -114,11 +115,17 @@ def get_usos_service(
     return UsosService(usos, equipos)
 
 
+def get_fcm_notifier(request: Request) -> FcmNotifier:
+    return request.app.state.fcm_notifier
+
+
 def get_incidencias_service(
     incidencias: SqlAlchemyIncidentRepository = Depends(get_incident_repository),
     equipos: SqlAlchemyEquipmentRepository = Depends(get_equipment_repository),
+    users: SqlAlchemyUserRepository = Depends(get_user_repository),
+    notifier: FcmNotifier = Depends(get_fcm_notifier),
 ) -> IncidenciasService:
-    return IncidenciasService(incidencias, equipos)
+    return IncidenciasService(incidencias, equipos, users, notifier)
 
 
 def get_reportes_service(

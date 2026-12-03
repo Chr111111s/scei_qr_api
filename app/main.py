@@ -10,6 +10,7 @@ from app.api.middleware import RequestLoggingMiddleware
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.infrastructure.db.session import engine
+from app.infrastructure.notifications.fcm import FcmNotifier
 
 logging.basicConfig(
     level=logging.INFO,
@@ -19,8 +20,11 @@ logging.basicConfig(
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
+async def lifespan(app: FastAPI):
     settings.upload_path.mkdir(parents=True, exist_ok=True)
+    notifier = FcmNotifier(settings)
+    notifier.initialize()
+    app.state.fcm_notifier = notifier
     yield
     await engine.dispose()
 

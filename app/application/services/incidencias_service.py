@@ -1,9 +1,14 @@
 import logging
 
 from app.domain.entities import Incident
-from app.domain.enums import EstadoIncidencia
+from app.domain.enums import EstadoIncidencia, Rol
 from app.domain.exceptions import ConflictError, NotFoundError
-from app.domain.ports.repositories import EquipmentRepository, IncidentRepository
+from app.domain.ports.notifications import Notifier
+from app.domain.ports.repositories import (
+    EquipmentRepository,
+    IncidentRepository,
+    UserRepository,
+)
 from app.domain.rules import estados_permitidos
 
 logger = logging.getLogger(__name__)
@@ -14,9 +19,13 @@ class IncidenciasService:
         self,
         incidencias: IncidentRepository,
         equipos: EquipmentRepository,
+        users: UserRepository,
+        notifier: Notifier,
     ) -> None:
         self.incidencias = incidencias
         self.equipos = equipos
+        self.users = users
+        self.notifier = notifier
 
     async def crear(
         self,
@@ -43,7 +52,39 @@ class IncidenciasService:
             equipo_id,
             reportada_por_id,
         )
+        await self._notify_support(incidencia)
         return incidencia
+
+    async def _notify_support(self, incidencia: Incident) -> None:
+        if not self.notifier.enabled:
+            return
+        try:
+            soportes = await self.users.find_all(rol=Rol.SOPORTE, activo=True, q=None)
+            tokens = [user.fcm_token for user in soportes if user.fcm_token]
+            if tokens:
+                await self.notifier.send_incident_update(
+                    incident_id=incidencia.id,
+                    message=f"Nueva incidencia: {incidencia.titulo}",
+                    tokens=tokens,
+                )
+        except Exception:
+            logger.exception("Error notificando a soporte la incidencia %s", incidencia.id)
+
+    async def _notify_reporter(self, incidencia: Incident, message: str) -> None:
+        if not self.notifier.enabled:
+            return
+        try:
+            reporter = await self.users.find_by_id(incidencia.reportada_por_id)
+            if reporter is not None and reporter.fcm_token:
+                await self.notifier.send_incident_update(
+                    incident_id=incidencia.id,
+                    message=message,
+                    tokens=[reporter.fcm_token],
+                )
+        except Exception:
+            logger.exception(
+                "Error notificando al reportante la incidencia %s", incidencia.id
+            )
 
     async def mis_reportes(self, user_id: int) -> list[Incident]:
         return await self.incidencias.list_by_reporter(user_id)
@@ -65,7 +106,9 @@ class IncidenciasService:
         if not taken:
             raise ConflictError("La incidencia ya fue tomada por otro técnico o cambió de estado")
         logger.info("incidencia_tomada id=%s tecnico_id=%s", incident_id, tecnico_id)
-        return await self.find_one(incident_id)
+        incidencia = await self.find_one(incident_id)
+        await self._notify_reporter(incidencia, "Tu incidencia fue tomada por soporte.")
+        return incidencia
 
     async def cambiar_estado(self, incident_id: int, estado: EstadoIncidencia) -> Incident:
         incidencia = await self.find_one(incident_id)
@@ -82,6 +125,10 @@ class IncidenciasService:
             incident_id,
             incidencia.estado.value,
             estado.value,
+        )
+        await self._notify_reporter(
+            actualizada,
+            f"Tu incidencia cambió al estado {estado.value}.",
         )
         return actualizada
 
@@ -100,6 +147,10 @@ class IncidenciasService:
             "incidencia_solucion id=%s tecnico_id=%s",
             incident_id,
             effective_technician,
+        )
+        await self._notify_reporter(
+            resuelta,
+            "Se registró una solución para tu incidencia.",
         )
         return resuelta
 
