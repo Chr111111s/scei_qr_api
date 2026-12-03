@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 from fastapi import Depends
@@ -6,6 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.services.auth_service import AuthService
+from app.application.services.avisos_service import AvisosIncidencias
 from app.application.services.equipos_service import EquiposService
 from app.application.services.exportacion_service import ExportacionService
 from app.application.services.incidencias_service import IncidenciasService
@@ -13,6 +14,7 @@ from app.application.services.notificaciones_service import NotificacionesServic
 from app.application.services.reportes_service import ReportesService
 from app.application.services.usos_service import UsosService
 from app.application.services.usuarios_service import UsuariosService
+from app.core.config import settings
 from app.core.security import decode_access_token
 from app.domain.enums import Rol
 from app.domain.exceptions import ForbiddenError, UnauthorizedError
@@ -23,11 +25,13 @@ from app.infrastructure.db.repositories import (
     SqlAlchemyUsageRepository,
     SqlAlchemyUserRepository,
 )
-from app.infrastructure.db.session import get_session
+from app.infrastructure.db.session import SessionLocal, get_session
 from app.infrastructure.exports.pdf import PdfExporter
 from app.infrastructure.exports.qr_labels import QrLabelExporter
 from app.infrastructure.exports.tabla import TablaExporter
 from app.infrastructure.exports.xlsx import XlsxExporter
+from app.infrastructure.notifications.despacho import DespachoPush
+from app.infrastructure.notifications.fcm import FcmNotifier
 from app.infrastructure.qr import QrCodeGenerator
 from app.infrastructure.storage.local import LocalStorage
 
@@ -124,12 +128,37 @@ def get_storage() -> LocalStorage:
     return LocalStorage()
 
 
+# HU-AL-09 y HU-ST-08: uno por proceso; main.py lo inicializa al arrancar.
+notificador = FcmNotifier(settings)
+
+
+async def _limpiar_tokens(tokens: Sequence[str]) -> None:
+    """Tokens vencidos: el envío corre después de la petición, con su propia sesión."""
+    async with SessionLocal() as session:
+        await SqlAlchemyUserRepository(session).clear_fcm_tokens(tokens)
+
+
+_despacho = DespachoPush(notificador, _limpiar_tokens)
+
+
+def get_despacho() -> DespachoPush:
+    return _despacho
+
+
+def get_avisos(
+    usuarios: SqlAlchemyUserRepository = Depends(get_user_repository),
+    despacho: DespachoPush = Depends(get_despacho),
+) -> AvisosIncidencias:
+    return AvisosIncidencias(usuarios, despacho)
+
+
 def get_incidencias_service(
     incidencias: SqlAlchemyIncidentRepository = Depends(get_incident_repository),
     equipos: SqlAlchemyEquipmentRepository = Depends(get_equipment_repository),
     storage: LocalStorage = Depends(get_storage),
+    avisos: AvisosIncidencias = Depends(get_avisos),
 ) -> IncidenciasService:
-    return IncidenciasService(incidencias, equipos, storage)
+    return IncidenciasService(incidencias, equipos, storage, avisos)
 
 
 def get_exportacion_service(

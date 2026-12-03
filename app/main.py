@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.deps import notificador
 from app.api.errors import register_exception_handlers
 from app.api.v1.router import api_router
 from app.core.config import settings
@@ -18,6 +19,7 @@ logging.basicConfig(
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     settings.upload_path.mkdir(parents=True, exist_ok=True)
+    notificador.initialize()
     yield
     await engine.dispose()
 

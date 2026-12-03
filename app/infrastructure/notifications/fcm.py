@@ -1,28 +1,35 @@
 import base64
 import json
 import logging
+from collections.abc import Sequence
 from typing import Any
 
 from anyio import to_thread
 
 from app.core.config import Settings
+from app.domain.ports.push import AvisoPush, PushPort
 
 logger = logging.getLogger(__name__)
 
+# Canal de Android que crea la app (HU-AL-09 y HU-ST-08).
+CANAL = "incidencias"
 
-class FcmNotifier:
-    """Degraded-mode FCM notifier: registration works without credentials.
 
-    Push delivery is only enabled when ``FIREBASE_SERVICE_ACCOUNT`` (base64 JSON)
-    is configured and the optional ``firebase-admin`` dependency is installed.
+class FcmNotifier(PushPort):
+    """Firebase Cloud Messaging. Sin credenciales queda apagado y no envía nada.
+
+    Se habilita con ``FIREBASE_SERVICE_ACCOUNT`` (JSON en base64) y el paquete
+    ``firebase-admin``. ``messaging`` se puede inyectar en las pruebas.
     """
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, messaging: Any = None) -> None:
         self.settings = settings
-        self.enabled = False
-        self._messaging: Any = None
+        self._messaging = messaging
+        self.enabled = messaging is not None
 
     def initialize(self) -> None:
+        if self.enabled:
+            return
         if not self.settings.firebase_service_account:
             logger.warning(
                 "FIREBASE_SERVICE_ACCOUNT no configurado: notificaciones push deshabilitadas."
@@ -36,39 +43,49 @@ class FcmNotifier:
                 base64.b64decode(self.settings.firebase_service_account).decode("utf-8")
             )
             if not firebase_admin._apps:
-                firebase_admin.initialize_app(credentials.Cert(service_account))
+                firebase_admin.initialize_app(credentials.Certificate(service_account))
             self._messaging = messaging
             self.enabled = True
             logger.info("Firebase Admin inicializado: push habilitado.")
         except Exception:
             logger.exception("Error inicializando Firebase Admin")
 
-    async def send_incident_update(
-        self,
-        *,
-        incident_id: int,
-        message: str,
-        tokens: list[str],
-    ) -> None:
-        if not self.enabled or not tokens:
-            return
+    def _mensaje(self, aviso: AvisoPush) -> Any:
+        m = self._messaging
+        return m.Message(
+            token=aviso.token,
+            notification=m.Notification(title=aviso.titulo, body=aviso.cuerpo),
+            data=dict(aviso.datos),
+            android=m.AndroidConfig(
+                priority="high",
+                notification=m.AndroidNotification(channel_id=CANAL),
+            ),
+        )
 
-        def _send() -> None:
-            self._messaging.send_each_for_multicast(
-                messaging_multicast_message(tokens, message, incident_id)
+    def _vencido(self, error: Exception | None) -> bool:
+        """El teléfono ya no tiene ese token (app desinstalada o token reemplazado)."""
+        m = self._messaging
+        tipos = tuple(
+            t
+            for t in (
+                getattr(m, "UnregisteredError", None),
+                getattr(m, "SenderIdMismatchError", None),
             )
+            if isinstance(t, type)
+        )
+        return bool(tipos) and isinstance(error, tipos)
 
-        try:
-            await to_thread.run_sync(_send)
-        except Exception:
-            logger.exception("Error enviando push")
-
-
-def messaging_multicast_message(tokens: list[str], message: str, incident_id: int) -> Any:
-    from firebase_admin import messaging
-
-    return messaging.MulticastMessage(
-        tokens=tokens,
-        notification=messaging.Notification(title="scei_qr", body=message),
-        data={"incidenciaId": str(incident_id)},
-    )
+    async def enviar(self, avisos: Sequence[AvisoPush]) -> list[str]:
+        if not self.enabled or not avisos:
+            return []
+        mensajes = [self._mensaje(a) for a in avisos]
+        respuesta = await to_thread.run_sync(self._messaging.send_each, mensajes)
+        vencidos = []
+        for aviso, resultado in zip(avisos, respuesta.responses, strict=True):
+            if resultado.success:
+                continue
+            if self._vencido(resultado.exception):
+                vencidos.append(aviso.token)
+            else:
+                logger.warning("No se pudo enviar un push: %s", resultado.exception)
+        return vencidos

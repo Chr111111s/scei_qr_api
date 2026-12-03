@@ -1,3 +1,4 @@
+import logging
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,6 +11,7 @@ from app.domain.exceptions import (
     ForbiddenError,
     NotFoundError,
 )
+from app.domain.ports.push import AvisosIncidenciasPort
 from app.domain.ports.repositories import EquipmentRepository, IncidentRepository
 from app.domain.ports.storage import StoragePort
 from app.domain.rules import estados_permitidos
@@ -22,6 +24,8 @@ MAX_BUSQUEDA = 100
 MAX_ID = 2_147_483_647
 # HU-AD-09: una incidencia abierta se considera atrasada pasado este tiempo.
 HORAS_ATRASO = 24
+logger = logging.getLogger(__name__)
+
 # INC-2026-0005, 0005 o 5.
 _FOLIO = re.compile(r"(?:INC-(\d{4})-)?0*(\d{1,10})", re.IGNORECASE)
 
@@ -32,10 +36,24 @@ class IncidenciasService:
         incidencias: IncidentRepository,
         equipos: EquipmentRepository,
         storage: StoragePort,
+        avisos: AvisosIncidenciasPort | None = None,
     ) -> None:
         self.incidencias = incidencias
         self.equipos = equipos
         self.storage = storage
+        self.avisos = avisos
+
+    async def _avisar(self, incidencia: Incident, *, nueva: bool) -> None:
+        """HU-AL-09 y HU-ST-08. Avisar nunca hace fallar lo que ya se guardó."""
+        if self.avisos is None:
+            return
+        try:
+            if nueva:
+                await self.avisos.incidencia_nueva(incidencia)
+            else:
+                await self.avisos.estado_cambiado(incidencia)
+        except Exception:
+            logger.exception("No se pudo preparar el aviso de la incidencia %s", incidencia.id)
 
     async def crear(
         self,
@@ -69,7 +87,7 @@ class IncidenciasService:
 
         foto_url = await self.storage.save_incident_photo(foto) if foto is not None else None
         try:
-            return await self.incidencias.create(
+            creada = await self.incidencias.create(
                 equipo_id=equipo_id,
                 reportada_por_id=reportada_por_id,
                 tipo=tipo_valido,
@@ -88,6 +106,9 @@ class IncidenciasService:
                 if existente is not None:
                     return existente
             raise
+        # Solo la primera vez: los reintentos devuelven el reporte sin volver a avisar.
+        await self._avisar(creada, nueva=True)
+        return creada
 
     async def foto(self, incident_id: int, *, user_id: int, rol: Rol) -> Path:
         """HU-AL-08: la foto solo la ven quien reportó, soporte y administración."""
@@ -301,6 +322,8 @@ class IncidenciasService:
         actual = await self.find_one(incident_id)
         if not tomada and not self._es_de(actual, tecnico_id):
             raise ConflictError(self._motivo_no_disponible(actual))
+        if tomada:
+            await self._avisar(actual, nueva=False)
         return actual
 
     @staticmethod
@@ -337,7 +360,9 @@ class IncidenciasService:
         )
         if not cambiada:
             raise ConflictError("La incidencia cambió de estado. Actualice e inténtelo de nuevo")
-        return await self.find_one(incident_id)
+        actual = await self.find_one(incident_id)
+        await self._avisar(actual, nueva=False)
+        return actual
 
     async def registrar_solucion(
         self, incident_id: int, solucion: str, tecnico_id: int
@@ -365,6 +390,8 @@ class IncidenciasService:
             # Otro cambio se adelantó: se explica cómo quedó.
             self._validar_resolucion(actual, tecnico_id)
             raise ConflictError("La incidencia cambió de estado. Actualice e inténtelo de nuevo")
+        if resuelta:
+            await self._avisar(actual, nueva=False)
         return actual
 
     @staticmethod
