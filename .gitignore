@@ -3,6 +3,11 @@ __pycache__/
 .venv/
 venv/
 .env
+.env.prod
+.env.*.local
+serviceAccount*.json
+firebase-service-account*.json
+*.pem
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/

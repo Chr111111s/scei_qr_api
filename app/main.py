@@ -31,9 +31,9 @@ def create_app() -> FastAPI:
             "Contrato consumido por la app Flutter."
         ),
         version="1.0",
-        docs_url="/api/docs",
+        docs_url="/api/docs" if settings.docs_available else None,
         redoc_url=None,
-        openapi_url="/api/openapi.json",
+        openapi_url="/api/openapi.json" if settings.docs_available else None,
         lifespan=lifespan,
     )
 

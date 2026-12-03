@@ -314,9 +314,7 @@ class SqlAlchemyUsageRepository:
         row = result.scalar_one_or_none()
         return _usage(row) if row else None
 
-    async def find_by_idempotency_key(
-        self, alumno_id: int, idempotency_key: str
-    ) -> Usage | None:
+    async def find_by_idempotency_key(self, alumno_id: int, idempotency_key: str) -> Usage | None:
         stmt = (
             select(Uso)
             .where(

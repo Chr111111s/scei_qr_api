@@ -1,5 +1,6 @@
 .venv
 .env
+.env.prod
 .git
 .gitignore
 __pycache__
