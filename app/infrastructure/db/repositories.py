@@ -1023,6 +1023,134 @@ class SqlAlchemyReportRepository:
             "incidenciasPorTecnico": incidencias_por_tecnico,
         }
 
+    async def get_dashboard(
+        self, *, desde: datetime | None = None, hasta: datetime | None = None
+    ) -> dict[str, Any]:
+        """HU-AD-10: agregados del periodo.
+
+        Las incidencias cuentan por fecha de reporte y los usos por inicio; `desde` se
+        incluye y `hasta` no. El tiempo de resolución es el de las reportadas en el periodo
+        que ya se resolvieron. Los usos en curso cuentan como uso, pero no suman tiempo.
+        """
+
+        def periodo(columna: Any) -> list[Any]:
+            condiciones = []
+            if desde is not None:
+                condiciones.append(columna >= desde)
+            if hasta is not None:
+                condiciones.append(columna < hasta)
+            return condiciones
+
+        en_periodo = periodo(Incidencia.creada_en)
+        claves = {
+            EstadoIncidencia.PENDIENTE: "pendientes",
+            EstadoIncidencia.EN_ATENCION: "enAtencion",
+            EstadoIncidencia.RESUELTA: "resueltas",
+        }
+
+        def vacio() -> dict[str, int]:
+            return {"total": 0, **{clave: 0 for clave in claves.values()}}
+
+        laboratorio = func.nullif(func.trim(Equipo.laboratorio), "")
+        filas = await self.session.execute(
+            select(laboratorio, Incidencia.estado, func.count())
+            .join(Equipo, Equipo.id == Incidencia.equipo_id)
+            .where(*en_periodo)
+            .group_by(laboratorio, Incidencia.estado)
+        )
+        totales = vacio()
+        por_laboratorio: dict[str | None, dict[str, int]] = {}
+        for nombre, estado, cantidad in filas.all():
+            grupo = por_laboratorio.setdefault(nombre, vacio())
+            for destino in (totales, grupo):
+                destino[claves[estado]] += int(cantidad)
+                destino["total"] += int(cantidad)
+        laboratorios = [
+            {"laboratorio": nombre, **grupo}
+            for nombre, grupo in sorted(
+                por_laboratorio.items(),
+                # Más incidencias primero; "sin laboratorio" al final de su empate.
+                key=lambda par: (-par[1]["total"], par[0] is None, (par[0] or "").casefold()),
+            )
+        ]
+
+        resuelta_en = Incidencia.resuelta_en  # type: ignore[attr-defined]
+        promedio, resueltas = (
+            await self.session.execute(
+                select(
+                    func.avg(func.extract("epoch", resuelta_en - Incidencia.creada_en)),
+                    func.count(resuelta_en),
+                ).where(Incidencia.estado == EstadoIncidencia.RESUELTA, *en_periodo)
+            )
+        ).one()
+
+        con_incidencias = func.count(Incidencia.id).label("total")
+        top_incidencias = await self.session.execute(
+            select(Equipo, con_incidencias)
+            .join(Incidencia, Incidencia.equipo_id == Equipo.id)
+            .where(*en_periodo)
+            .group_by(Equipo.id)
+            .order_by(con_incidencias.desc(), Equipo.codigo.asc())
+            .limit(5)
+        )
+
+        en_usos = periodo(Uso.inicio)
+        duracion = func.coalesce(
+            func.sum(func.extract("epoch", Uso.fin - Uso.inicio)).filter(Uso.fin.is_not(None)),
+            0,
+        )
+        usos, en_curso, segundos = (
+            await self.session.execute(
+                select(
+                    func.count(Uso.id),
+                    func.count(Uso.id).filter(Uso.estado == EstadoUso.ACTIVO),
+                    duracion,
+                ).where(*en_usos)
+            )
+        ).one()
+        con_usos = func.count(Uso.id).label("total")
+        top_usos = await self.session.execute(
+            select(Equipo, con_usos, duracion.label("segundos"))
+            .join(Uso, Uso.equipo_id == Equipo.id)
+            .where(*en_usos)
+            .group_by(Equipo.id)
+            .order_by(con_usos.desc(), Equipo.codigo.asc())
+            .limit(5)
+        )
+
+        def equipo(fila: Equipo) -> dict[str, Any]:
+            return {
+                "id": fila.id,
+                "codigo": fila.codigo,
+                "nombre": fila.nombre,
+                "laboratorio": fila.laboratorio,
+                "activo": fila.activo,
+            }
+
+        return {
+            "incidencias": {
+                **totales,
+                "porLaboratorio": laboratorios,
+                "resolucion": {
+                    "promedioSegundos": None if promedio is None else round(float(promedio)),
+                    "resueltas": int(resueltas),
+                },
+                "equiposConMas": [
+                    {"equipo": equipo(fila), "total": int(total)}
+                    for fila, total in top_incidencias.all()
+                ],
+            },
+            "usos": {
+                "total": int(usos),
+                "enCurso": int(en_curso),
+                "segundos": round(float(segundos)),
+                "equiposMasUsados": [
+                    {"equipo": equipo(fila), "total": int(total), "segundos": round(float(seg))}
+                    for fila, total, seg in top_usos.all()
+                ],
+            },
+        }
+
     async def get_equipment_usage_counts(self) -> list[EquipmentUsageCount]:
         usos_count = (
             select(func.count(Uso.id))

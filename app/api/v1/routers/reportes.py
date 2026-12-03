@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
@@ -16,6 +17,22 @@ async def estadisticas(
     service: Annotated[ReportesService, Depends(get_reportes_service)],
 ) -> dict:
     return await service.get_estadisticas()
+
+
+@router.get("/dashboard")
+async def dashboard(
+    _: AdminUser,
+    service: Annotated[ReportesService, Depends(get_reportes_service)],
+    desde: datetime | None = Query(default=None),
+    hasta: datetime | None = Query(default=None),
+) -> dict:
+    """HU-AD-10: incidencias por estado y laboratorio, tiempo promedio de resolución y
+    equipos con más incidencias y más usados, en un periodo.
+
+    Las incidencias cuentan por fecha de reporte y los usos por inicio; `desde` se incluye
+    y `hasta` no. Sin fechas, cuenta todo.
+    """
+    return await service.get_dashboard(desde=desde, hasta=hasta)
 
 
 @router.get("/exportar")
