@@ -1,17 +1,19 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, File, Form, Path, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Path, Query, Response, UploadFile
 from fastapi.responses import FileResponse
 
 from app.api.deps import (
     CurrentUser,
     get_current_user,
+    get_exportacion_service,
     get_incidencias_service,
     require_roles,
 )
 from app.api.schemas import AgregarNotaRequest, CambiarEstadoRequest, RegistrarSolucionRequest
 from app.api.serializers import equipment_public, incident_detail, incident_public
+from app.application.services.exportacion_service import ExportacionService
 from app.application.services.incidencias_service import IncidenciasService
 from app.domain.enums import EstadoIncidencia, Rol
 from app.domain.exceptions import BadRequestError
@@ -153,6 +155,54 @@ async def supervision(
             item["reportadaPor"]["matricula"] = incidencia.reportada_por.matricula
         items.append(item)
     return {"items": items, "total": total, "pagina": pagina, "tamano": tamano}
+
+
+@router.get("/supervision/exportar")
+async def exportar_supervision(
+    usuario: AdminUser,
+    service: Annotated[ExportacionService, Depends(get_exportacion_service)],
+    formato: Literal["pdf", "csv", "xlsx"] = Query(),
+    zona: int = Query(default=0, ge=-840, le=840),
+    estado: EstadoIncidencia | None = Query(default=None),
+    laboratorio: str | None = Query(default=None, max_length=200),
+    tecnico_id: int | None = Query(default=None, alias="tecnicoId", ge=1, le=_MAX_ID),
+    sin_asignar: bool = Query(default=False, alias="sinAsignar"),
+    atrasadas: bool = Query(default=False),
+    desde: datetime | None = Query(default=None),
+    hasta: datetime | None = Query(default=None),
+    orden: Literal[
+        "folio", "equipo", "laboratorio", "alumno", "tecnico", "estado", "reporte", "antiguedad"
+    ]
+    | None = Query(default=None),
+    direccion: Literal["asc", "desc"] = Query(default="asc", alias="dir"),
+) -> Response:
+    """HU-AD-11: las incidencias supervisadas completas (hasta 5000) en PDF o CSV.
+
+    Mismos filtros y orden que `/incidencias/supervision`. `zona` es el desfase en minutos
+    de la hora local de quien exporta.
+    """
+    contenido, nombre, tipo = await service.supervision(
+        autor_id=usuario.user_id,
+        formato=formato,
+        zona_minutos=zona,
+        estado=estado,
+        laboratorio=laboratorio,
+        tecnico_id=tecnico_id,
+        sin_asignar=sin_asignar,
+        atrasadas=atrasadas,
+        desde=desde,
+        hasta=hasta,
+        orden=orden,
+        descendente=direccion == "desc",
+    )
+    return Response(
+        content=contenido,
+        media_type=tipo,
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": f'attachment; filename="{nombre}"',
+        },
+    )
 
 
 @router.get("/qr/{qr_token}")
