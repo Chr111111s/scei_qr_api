@@ -13,4 +13,4 @@ if [ "${SEED_ON_START:-false}" = "true" ]; then
 fi
 
 exec uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-3000}" \
-  --proxy-headers --forwarded-allow-ips="*"
+  --proxy-headers --forwarded-allow-ips="*" --no-access-log

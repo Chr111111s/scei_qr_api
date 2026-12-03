@@ -80,7 +80,14 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(IntegrityError)
     async def handle_integrity_error(request: Request, exc: IntegrityError) -> JSONResponse:
-        logger.warning("Database integrity error: %s", exc)
+        orig = getattr(exc, "orig", None)
+        diag = getattr(orig, "diag", None)
+        constraint = getattr(diag, "constraint_name", None)
+        logger.warning(
+            "database_integrity_error path=%s constraint=%s",
+            request.url.path,
+            constraint or "desconocida",
+        )
         return JSONResponse(
             status_code=409,
             content=_payload(

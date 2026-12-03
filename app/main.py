@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.api.errors import register_exception_handlers
+from app.api.middleware import RequestLoggingMiddleware
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.infrastructure.db.session import engine
@@ -13,6 +14,7 @@ from app.infrastructure.db.session import engine
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s - %(message)s",
+    datefmt="%Y-%m-%dT%H:%M:%S%z",
 )
 
 
@@ -45,6 +47,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    app.add_middleware(RequestLoggingMiddleware)
     register_exception_handlers(app)
     app.include_router(api_router, prefix="/api/v1")
 

@@ -1,8 +1,12 @@
+import logging
+
 from app.domain.entities import Incident
 from app.domain.enums import EstadoIncidencia
 from app.domain.exceptions import ConflictError, NotFoundError
 from app.domain.ports.repositories import EquipmentRepository, IncidentRepository
 from app.domain.rules import estados_permitidos
+
+logger = logging.getLogger(__name__)
 
 
 class IncidenciasService:
@@ -26,13 +30,20 @@ class IncidenciasService:
         equipo = await self.equipos.find_by_id(equipo_id)
         if equipo is None:
             raise NotFoundError(f"Equipo {equipo_id} no encontrado")
-        return await self.incidencias.create(
+        incidencia = await self.incidencias.create(
             equipo_id=equipo_id,
             reportada_por_id=reportada_por_id,
             titulo=titulo,
             descripcion=descripcion,
             foto_url=foto_url,
         )
+        logger.info(
+            "incidencia_creada id=%s equipo_id=%s reportada_por_id=%s",
+            incidencia.id,
+            equipo_id,
+            reportada_por_id,
+        )
+        return incidencia
 
     async def mis_reportes(self, user_id: int) -> list[Incident]:
         return await self.incidencias.list_by_reporter(user_id)
@@ -53,6 +64,7 @@ class IncidenciasService:
         taken = await self.incidencias.take(incident_id, tecnico_id)
         if not taken:
             raise ConflictError("La incidencia ya fue tomada por otro técnico o cambió de estado")
+        logger.info("incidencia_tomada id=%s tecnico_id=%s", incident_id, tecnico_id)
         return await self.find_one(incident_id)
 
     async def cambiar_estado(self, incident_id: int, estado: EstadoIncidencia) -> Incident:
@@ -64,7 +76,14 @@ class IncidenciasService:
                 f"Transición no permitida: {incidencia.estado.value} → {estado.value}. "
                 f"Estados válidos desde aquí: {validas}"
             )
-        return await self.incidencias.change_state(incident_id, estado)
+        actualizada = await self.incidencias.change_state(incident_id, estado)
+        logger.info(
+            "incidencia_estado id=%s de=%s a=%s",
+            incident_id,
+            incidencia.estado.value,
+            estado.value,
+        )
+        return actualizada
 
     async def registrar_solucion(
         self, incident_id: int, solucion: str, tecnico_id: int
@@ -76,7 +95,13 @@ class IncidenciasService:
                 f"Estado actual: {incidencia.estado.value}."
             )
         effective_technician = incidencia.atendida_por_id or tecnico_id
-        return await self.incidencias.add_solution(incident_id, solucion, effective_technician)
+        resuelta = await self.incidencias.add_solution(incident_id, solucion, effective_technician)
+        logger.info(
+            "incidencia_solucion id=%s tecnico_id=%s",
+            incident_id,
+            effective_technician,
+        )
+        return resuelta
 
     async def historial(
         self, *, estado: EstadoIncidencia | None, tecnico_id: int | None

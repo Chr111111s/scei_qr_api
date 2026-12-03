@@ -1,7 +1,11 @@
+import logging
+
 from app.domain.entities import Usage
 from app.domain.enums import EstadoUso
 from app.domain.exceptions import ConflictError, ForbiddenError, NotFoundError
 from app.domain.ports.repositories import EquipmentRepository, UsageRepository
+
+logger = logging.getLogger(__name__)
 
 
 class UsosService:
@@ -42,11 +46,18 @@ class UsosService:
                 "Finaliza el uso actual antes de registrar otro."
             )
 
-        return await self.usos.create(
+        uso = await self.usos.create(
             alumno_id=alumno_id,
             equipo_id=equipo.id,
             idempotency_key=idempotency_key,
         )
+        logger.info(
+            "uso_iniciado id=%s alumno_id=%s equipo_id=%s",
+            uso.id,
+            alumno_id,
+            equipo.id,
+        )
+        return uso
 
     async def finalizar(self, usage_id: int, alumno_id: int) -> Usage:
         uso = await self.usos.find_by_id(usage_id)
@@ -56,7 +67,9 @@ class UsosService:
             raise ForbiddenError("Solo puede finalizar sus propios usos")
         if uso.estado == EstadoUso.FINALIZADO:
             raise ConflictError("El uso ya fue finalizado")
-        return await self.usos.finalize(usage_id)
+        finalizado = await self.usos.finalize(usage_id)
+        logger.info("uso_finalizado id=%s alumno_id=%s", usage_id, alumno_id)
+        return finalizado
 
     async def mis_registros(self, alumno_id: int) -> list[Usage]:
         return await self.usos.list_by_alumno(alumno_id)
