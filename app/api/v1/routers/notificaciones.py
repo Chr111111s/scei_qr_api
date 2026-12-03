@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Response, status
 
 from app.api.deps import (
     CurrentUser,
@@ -21,3 +21,13 @@ async def registrar_token(
     service: Annotated[NotificacionesService, Depends(get_notificaciones_service)],
 ) -> dict[str, bool]:
     return await service.registrar_token(user.user_id, body.token)
+
+
+@router.delete("/token", status_code=status.HTTP_204_NO_CONTENT)
+async def quitar_token(
+    user: AuthenticatedUser,
+    service: Annotated[NotificacionesService, Depends(get_notificaciones_service)],
+) -> Response:
+    """HU-AL-09 y HU-ST-08: el teléfono deja de recibir avisos de esta cuenta."""
+    await service.quitar_token(user.user_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -46,7 +47,13 @@ class UserRepository(Protocol):
 
     async def update(self, user_id: int, values: dict[str, Any]) -> User: ...
 
-    async def update_fcm_token(self, user_id: int, token: str) -> bool: ...
+    async def update_fcm_token(self, user_id: int, token: str) -> bool:
+        """Asigna el token; si lo tenía otro usuario (mismo teléfono), se le quita."""
+        ...
+
+    async def clear_fcm_token(self, user_id: int) -> None: ...
+
+    async def clear_fcm_tokens(self, tokens: Sequence[str]) -> None: ...
 
 
 class EquipmentRepository(Protocol):

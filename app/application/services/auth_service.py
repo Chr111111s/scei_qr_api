@@ -21,6 +21,6 @@ class AuthService:
         return token, expires_in, user
 
     async def logout(self, user_id: int) -> dict[str, str]:
-        # Stateless JWT: the client discards the token. Endpoint kept for symmetry.
-        del user_id
+        # El JWT no se invalida (sin estado); el teléfono deja de recibir avisos.
+        await self.users.clear_fcm_token(user_id)
         return {"message": "Sesión cerrada"}

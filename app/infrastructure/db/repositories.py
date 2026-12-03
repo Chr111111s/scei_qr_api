@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -241,9 +242,29 @@ class SqlAlchemyUserRepository:
         row = await self.session.get(Usuario, user_id)
         if row is None:
             return False
+        # El mismo teléfono con otra cuenta: el token deja de ser del usuario anterior.
+        await self.session.execute(
+            update(Usuario)
+            .where(Usuario.fcm_token == token, Usuario.id != user_id)
+            .values(fcm_token=None)
+        )
         row.fcm_token = token
         await self.session.commit()
         return True
+
+    async def clear_fcm_token(self, user_id: int) -> None:
+        await self.session.execute(
+            update(Usuario).where(Usuario.id == user_id).values(fcm_token=None)
+        )
+        await self.session.commit()
+
+    async def clear_fcm_tokens(self, tokens: Sequence[str]) -> None:
+        if not tokens:
+            return
+        await self.session.execute(
+            update(Usuario).where(Usuario.fcm_token.in_(list(tokens))).values(fcm_token=None)
+        )
+        await self.session.commit()
 
 
 class SqlAlchemyEquipmentRepository:

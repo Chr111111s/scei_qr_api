@@ -14,7 +14,8 @@ COPY app ./app
 COPY alembic.ini ./
 COPY alembic ./alembic
 
-RUN pip install --no-cache-dir .
+# [fcm]: firebase-admin para las notificaciones push (HU-AL-09 y HU-ST-08).
+RUN pip install --no-cache-dir ".[fcm]"
 
 RUN mkdir -p /app/uploads \
     && useradd --create-home --uid 10001 appuser \
