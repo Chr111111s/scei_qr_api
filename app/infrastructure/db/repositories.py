@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import case, func, or_, select, tuple_, update
+from sqlalchemy import case, func, literal, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from app.domain.entities import (
     Equipment,
@@ -661,6 +661,97 @@ class SqlAlchemyIncidentRepository:
         )
         result = await self.session.execute(stmt)
         return [_incident(row) for row in result.scalars().all()]
+
+    async def list_supervision(
+        self,
+        *,
+        estado: EstadoIncidencia | None = None,
+        laboratorio: str | None = None,
+        tecnico_id: int | None = None,
+        sin_asignar: bool = False,
+        horas_atraso: int | None = None,
+        desde: datetime | None = None,
+        hasta: datetime | None = None,
+        orden: str | None = None,
+        descendente: bool = False,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[Incident], int]:
+        """HU-AD-09: una página de incidencias para el administrador y el total.
+
+        `desde` se incluye y `hasta` no, sobre la fecha de reporte. Con `horas_atraso`
+        quedan solo las abiertas reportadas hace al menos esas horas.
+        """
+        ahora = utcnow()
+        alumno = aliased(Usuario)
+        tecnico = aliased(Usuario)
+        resuelta = Incidencia.estado == EstadoIncidencia.RESUELTA
+        condiciones: list[Any] = []
+        if estado is not None:
+            condiciones.append(Incidencia.estado == estado)
+        if laboratorio is not None:
+            condiciones.append(Equipo.laboratorio == laboratorio)
+        if tecnico_id is not None:
+            condiciones.append(Incidencia.atendida_por_id == tecnico_id)
+        if sin_asignar:
+            condiciones.append(Incidencia.atendida_por_id.is_(None))
+        if horas_atraso is not None:
+            condiciones.append(~resuelta)
+            condiciones.append(Incidencia.creada_en <= ahora - timedelta(hours=horas_atraso))
+        if desde is not None:
+            condiciones.append(Incidencia.creada_en >= desde)
+        if hasta is not None:
+            condiciones.append(Incidencia.creada_en < hasta)
+
+        base = (
+            select(Incidencia)
+            .join(Equipo, Equipo.id == Incidencia.equipo_id)
+            .join(alumno, alumno.id == Incidencia.reportada_por_id)
+            .outerjoin(tecnico, tecnico.id == Incidencia.atendida_por_id)
+            .where(*condiciones)
+        )
+        total = await self.session.scalar(
+            select(func.count()).select_from(base.with_only_columns(Incidencia.id).subquery())
+        )
+
+        prioridad = case(
+            (Incidencia.estado == EstadoIncidencia.PENDIENTE, 0), (resuelta, 2), else_=1
+        )
+        if orden is None:
+            # Lo que falta por atender, de lo más antiguo; lo resuelto, de lo más reciente.
+            criterios: list[Any] = [
+                prioridad,
+                case((resuelta, None), else_=Incidencia.creada_en).asc().nulls_last(),
+                Incidencia.creada_en.desc(),
+                Incidencia.id.desc(),
+            ]
+        else:
+            resuelta_en = Incidencia.resuelta_en  # type: ignore[attr-defined]
+            columna = {
+                "folio": Incidencia.id,
+                "equipo": Equipo.codigo,
+                "laboratorio": Equipo.laboratorio,
+                "alumno": _sin_acentos(alumno.full_name),
+                "tecnico": _sin_acentos(tecnico.full_name),
+                "estado": prioridad,
+                "reporte": Incidencia.creada_en,
+                # Abiertas: desde el reporte hasta ahora; resueltas: lo que tardaron.
+                "antiguedad": case(
+                    (resuelta, resuelta_en - Incidencia.creada_en),
+                    else_=literal(ahora) - Incidencia.creada_en,
+                ),
+            }[orden]
+            principal = columna.desc() if descendente else columna.asc()
+            # Sin técnico o sin laboratorio van al final; el id desempata.
+            criterios = [principal.nulls_last(), Incidencia.creada_en.desc(), Incidencia.id.desc()]
+        stmt = (
+            base.options(*self._load_options())
+            .order_by(*criterios)
+            .limit(limit)
+            .offset(offset)
+        )
+        result = await self.session.execute(stmt)
+        return [_incident(row) for row in result.scalars().all()], total or 0
 
     async def list_laboratories(self) -> list[str]:
         stmt = (

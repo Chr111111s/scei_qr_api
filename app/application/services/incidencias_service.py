@@ -20,6 +20,8 @@ MAX_NOTA = 1000
 MAX_CLAVE = 128
 MAX_BUSQUEDA = 100
 MAX_ID = 2_147_483_647
+# HU-AD-09: una incidencia abierta se considera atrasada pasado este tiempo.
+HORAS_ATRASO = 24
 # INC-2026-0005, 0005 o 5.
 _FOLIO = re.compile(r"(?:INC-(\d{4})-)?0*(\d{1,10})", re.IGNORECASE)
 
@@ -215,6 +217,44 @@ class IncidenciasService:
             por_resolucion=por_resolucion,
             folio=folio,
             texto=texto,
+        )
+
+    async def supervision(
+        self,
+        *,
+        estado: EstadoIncidencia | None = None,
+        laboratorio: str | None = None,
+        tecnico_id: int | None = None,
+        sin_asignar: bool = False,
+        atrasadas: bool = False,
+        desde: datetime | None = None,
+        hasta: datetime | None = None,
+        orden: str | None = None,
+        descendente: bool = False,
+        pagina: int = 1,
+        tamano: int = 20,
+    ) -> tuple[list[Incident], int]:
+        """HU-AD-09: incidencias para el administrador, por páginas."""
+        if tecnico_id is not None and sin_asignar:
+            raise BadRequestError("Elige un técnico o sin asignar, no ambos")
+        nombre = (laboratorio or "").strip() or None
+        if nombre is not None and "\x00" in nombre:
+            raise BadRequestError("laboratorio inválido")
+        inicio, fin = self._utc(desde), self._utc(hasta)
+        if inicio is not None and fin is not None and inicio >= fin:
+            raise BadRequestError("El rango de fechas no es válido")
+        return await self.incidencias.list_supervision(
+            estado=estado,
+            laboratorio=nombre,
+            tecnico_id=tecnico_id,
+            sin_asignar=sin_asignar,
+            horas_atraso=HORAS_ATRASO if atrasadas else None,
+            desde=inicio,
+            hasta=fin,
+            orden=orden,
+            descendente=descendente,
+            limit=tamano,
+            offset=(pagina - 1) * tamano,
         )
 
     async def por_qr(self, qr_token: str) -> tuple[Equipment, list[Incident]]:

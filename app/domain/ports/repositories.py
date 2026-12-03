@@ -154,6 +154,22 @@ class IncidentRepository(Protocol):
         texto: str | None = None,
     ) -> list[Incident]: ...
 
+    async def list_supervision(
+        self,
+        *,
+        estado: EstadoIncidencia | None = None,
+        laboratorio: str | None = None,
+        tecnico_id: int | None = None,
+        sin_asignar: bool = False,
+        horas_atraso: int | None = None,
+        desde: datetime | None = None,
+        hasta: datetime | None = None,
+        orden: str | None = None,
+        descendente: bool = False,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[Incident], int]: ...
+
     async def list_laboratories(self) -> list[str]: ...
 
     async def list_history(

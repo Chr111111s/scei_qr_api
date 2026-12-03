@@ -21,6 +21,7 @@ AlumnoUser = Annotated[CurrentUser, Depends(require_roles(Rol.ALUMNO))]
 SupportUser = Annotated[CurrentUser, Depends(require_roles(Rol.SOPORTE))]
 SupportOrAdminUser = Annotated[CurrentUser, Depends(require_roles(Rol.SOPORTE, Rol.ADMIN))]
 AuthenticatedUser = Annotated[CurrentUser, Depends(get_current_user)]
+AdminUser = Annotated[CurrentUser, Depends(require_roles(Rol.ADMIN))]
 
 _MAX_READ_BYTES = 5 * 1024 * 1024 + 1
 _MAX_ID = 2_147_483_647
@@ -104,6 +105,54 @@ async def listar(
         busqueda=q,
     )
     return [incident_public(incident) for incident in incidents]
+
+
+@router.get("/supervision")
+async def supervision(
+    _: AdminUser,
+    service: Annotated[IncidenciasService, Depends(get_incidencias_service)],
+    estado: EstadoIncidencia | None = Query(default=None),
+    laboratorio: str | None = Query(default=None, max_length=200),
+    tecnico_id: int | None = Query(default=None, alias="tecnicoId", ge=1, le=_MAX_ID),
+    sin_asignar: bool = Query(default=False, alias="sinAsignar"),
+    atrasadas: bool = Query(default=False),
+    desde: datetime | None = Query(default=None),
+    hasta: datetime | None = Query(default=None),
+    orden: Literal[
+        "folio", "equipo", "laboratorio", "alumno", "tecnico", "estado", "reporte", "antiguedad"
+    ]
+    | None = Query(default=None),
+    direccion: Literal["asc", "desc"] = Query(default="asc", alias="dir"),
+    pagina: int = Query(default=1, ge=1, le=100_000),
+    tamano: int = Query(default=20, ge=1, le=100),
+) -> dict:
+    """HU-AD-09: todas las incidencias con filtros, orden y páginas.
+
+    Sin `orden`: pendientes y en atención de la más antigua a la más reciente, luego las
+    resueltas de la más reciente. `atrasadas` deja las abiertas con más de 24 h desde el
+    reporte. `desde` se incluye y `hasta` no, sobre la fecha de reporte.
+    """
+    incidencias, total = await service.supervision(
+        estado=estado,
+        laboratorio=laboratorio,
+        tecnico_id=tecnico_id,
+        sin_asignar=sin_asignar,
+        atrasadas=atrasadas,
+        desde=desde,
+        hasta=hasta,
+        orden=orden,
+        descendente=direccion == "desc",
+        pagina=pagina,
+        tamano=tamano,
+    )
+    items = []
+    for incidencia in incidencias:
+        item = incident_public(incidencia)
+        # El administrador identifica al alumno por su matrícula.
+        if item["reportadaPor"] is not None and incidencia.reportada_por is not None:
+            item["reportadaPor"]["matricula"] = incidencia.reportada_por.matricula
+        items.append(item)
+    return {"items": items, "total": total, "pagina": pagina, "tamano": tamano}
 
 
 @router.get("/qr/{qr_token}")
