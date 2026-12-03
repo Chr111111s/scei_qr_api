@@ -261,7 +261,7 @@ async def test_full_flow(client) -> None:
             headers=_auth(admin_token),
         )
         assert usage_history.status_code == 200
-        assert any(item["id"] == created_usage for item in usage_history.json())
+        assert any(item["id"] == created_usage for item in usage_history.json()["items"])
 
         my_usages = await client.get("/api/v1/usos/mis-registros", headers=_auth(alumno_token))
         assert my_usages.status_code == 200

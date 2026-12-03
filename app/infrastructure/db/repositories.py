@@ -63,7 +63,24 @@ def _equipment(row: Equipo) -> Equipment:
 def _summary(row: Usuario | None) -> UserSummary | None:
     if row is None:
         return None
-    return UserSummary(id=row.id, username=row.username, full_name=row.full_name)
+    return UserSummary(
+        id=row.id, username=row.username, full_name=row.full_name, matricula=row.matricula
+    )
+
+
+# HU-AD-08: la búsqueda de alumnos ignora acentos y mayúsculas. Se quitan antes de
+# `lower`, que en algunas configuraciones de la base solo convierte ASCII.
+_CON_ACENTO = "ÁÉÍÓÚÜÑáéíóúüñ"
+_SIN_ACENTO = "AEIOUUNaeiouun"
+
+
+def _sin_acentos(valor: Any) -> Any:
+    return func.lower(func.translate(valor, _CON_ACENTO, _SIN_ACENTO))
+
+
+def _patron(texto: str) -> str:
+    """`%` y `_` se buscan tal cual; `\\` es el escape."""
+    return "%" + "".join("\\" + c if c in "\\%_" else c for c in texto) + "%"
 
 
 _USAGE_UNIQUE_INDEXES = (
@@ -412,17 +429,81 @@ class SqlAlchemyUsageRepository:
         result = await self.session.execute(stmt)
         return [_usage(row) for row in result.scalars().all()]
 
-    async def list_history(self, *, equipo_id: int, alumno_id: int | None) -> list[Usage]:
-        stmt = (
-            select(Uso)
-            .where(Uso.equipo_id == equipo_id)
-            .options(selectinload(Uso.equipo), selectinload(Uso.alumno))
-            .order_by(Uso.inicio.desc())
-        )
+    async def list_history(
+        self,
+        *,
+        equipo_id: int | None = None,
+        alumno_id: int | None = None,
+        alumno: str | None = None,
+        laboratorio: str | None = None,
+        desde: datetime | None = None,
+        hasta: datetime | None = None,
+        orden: str = "inicio",
+        descendente: bool = True,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> tuple[list[Usage], int]:
+        """HU-AD-08: una página de usos y el total que cumple los filtros.
+
+        `desde` se incluye y `hasta` no; ambos se comparan con el inicio.
+        """
+        condiciones: list[Any] = []
+        if equipo_id is not None:
+            condiciones.append(Uso.equipo_id == equipo_id)
         if alumno_id is not None:
-            stmt = stmt.where(Uso.alumno_id == alumno_id)
+            condiciones.append(Uso.alumno_id == alumno_id)
+        if laboratorio is not None:
+            condiciones.append(Equipo.laboratorio == laboratorio)
+        if desde is not None:
+            condiciones.append(Uso.inicio >= desde)
+        if hasta is not None:
+            condiciones.append(Uso.inicio < hasta)
+        if alumno is not None:
+            patron = _sin_acentos(_patron(alumno))
+            condiciones.append(
+                or_(
+                    *(
+                        _sin_acentos(campo).like(patron, escape="\\")
+                        for campo in (
+                            Usuario.full_name,
+                            Usuario.username,
+                            func.coalesce(Usuario.matricula, ""),
+                        )
+                    )
+                )
+            )
+
+        base = (
+            select(Uso)
+            .join(Equipo, Equipo.id == Uso.equipo_id)
+            .join(Usuario, Usuario.id == Uso.alumno_id)
+            .where(*condiciones)
+        )
+        total = await self.session.scalar(
+            select(func.count()).select_from(base.with_only_columns(Uso.id).subquery())
+        )
+
+        columna = {
+            "inicio": Uso.inicio,
+            "fin": Uso.fin,
+            "duracion": Uso.fin - Uso.inicio,
+            "equipo": Equipo.codigo,
+            "laboratorio": Equipo.laboratorio,
+            # Sin acentos ni mayúsculas: el orden no depende de la configuración de la base.
+            "alumno": _sin_acentos(Usuario.full_name),
+        }[orden]
+        principal = columna.desc() if descendente else columna.asc()
+        # Los usos en curso (sin fin) y los equipos sin laboratorio van al final.
+        # El inicio y el id desempatan: sin ellos las páginas repetirían u omitirían usos.
+        stmt = (
+            base.options(selectinload(Uso.equipo), selectinload(Uso.alumno))
+            .order_by(principal.nulls_last(), Uso.inicio.desc(), Uso.id.desc())
+            .offset(offset)
+        )
+        if limit is not None:
+            stmt = stmt.limit(limit)
         result = await self.session.execute(stmt)
-        return [_usage(row) for row in result.scalars().all()]
+        return [_usage(row) for row in result.scalars().all()], total or 0
 
 
 class SqlAlchemyIncidentRepository:

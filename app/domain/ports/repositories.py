@@ -102,7 +102,20 @@ class UsageRepository(Protocol):
         self, alumno_id: int, *, limit: int | None = None, antes_de_id: int | None = None
     ) -> list[Usage]: ...
 
-    async def list_history(self, *, equipo_id: int, alumno_id: int | None) -> list[Usage]: ...
+    async def list_history(
+        self,
+        *,
+        equipo_id: int | None = None,
+        alumno_id: int | None = None,
+        alumno: str | None = None,
+        laboratorio: str | None = None,
+        desde: datetime | None = None,
+        hasta: datetime | None = None,
+        orden: str = "inicio",
+        descendente: bool = True,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> tuple[list[Usage], int]: ...
 
 
 class IncidentRepository(Protocol):

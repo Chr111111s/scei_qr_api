@@ -1,4 +1,5 @@
-from typing import Annotated
+from datetime import datetime
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
 
@@ -7,7 +8,6 @@ from app.api.schemas import IniciarUsoRequest
 from app.api.serializers import usage_public
 from app.application.services.usos_service import UsosService
 from app.domain.enums import Rol
-from app.domain.exceptions import BadRequestError
 
 router = APIRouter(prefix="/usos", tags=["usos"])
 AlumnoUser = Annotated[CurrentUser, Depends(require_roles(Rol.ALUMNO))]
@@ -50,18 +50,46 @@ async def mis_registros(
     return [usage_public(usage) for usage in usos]
 
 
+MAX_ID = 2_147_483_647
+
+
 @router.get("/historial")
 async def historial(
     _: AdminUser,
     service: Annotated[UsosService, Depends(get_usos_service)],
-    equipo_id: int = Query(alias="equipoId"),
-    alumno_id: str | None = Query(default=None, alias="alumnoId"),
-) -> list[dict]:
-    parsed_alumno_id: int | None = None
-    if alumno_id:
-        try:
-            parsed_alumno_id = int(alumno_id)
-        except ValueError as exc:
-            raise BadRequestError("alumnoId inválido") from exc
-    usos = await service.historial(equipo_id, parsed_alumno_id)
-    return [usage_public(usage, include_alumno=True) for usage in usos]
+    equipo_id: int | None = Query(default=None, alias="equipoId", ge=1, le=MAX_ID),
+    alumno_id: int | None = Query(default=None, alias="alumnoId", ge=1, le=MAX_ID),
+    alumno: str | None = Query(default=None, max_length=100),
+    laboratorio: str | None = Query(default=None, max_length=200),
+    desde: datetime | None = Query(default=None),
+    hasta: datetime | None = Query(default=None),
+    orden: Literal["inicio", "fin", "duracion", "equipo", "laboratorio", "alumno"] = Query(
+        default="inicio"
+    ),
+    direccion: Literal["asc", "desc"] = Query(default="desc", alias="dir"),
+    pagina: int = Query(default=1, ge=1, le=100_000),
+    tamano: int = Query(default=20, ge=1, le=100),
+) -> dict:
+    """HU-AD-08: registros de uso con filtros, orden y páginas.
+
+    `alumno` busca por nombre, usuario o matrícula. `desde` se incluye y `hasta` no:
+    quien consulta envía los límites de su día local. Los usos en curso no tienen fin.
+    """
+    usos, total = await service.historial(
+        equipo_id=equipo_id,
+        alumno_id=alumno_id,
+        alumno=alumno,
+        laboratorio=laboratorio,
+        desde=desde,
+        hasta=hasta,
+        orden=orden,
+        descendente=direccion == "desc",
+        pagina=pagina,
+        tamano=tamano,
+    )
+    return {
+        "items": [usage_public(usage, include_alumno=True) for usage in usos],
+        "total": total,
+        "pagina": pagina,
+        "tamano": tamano,
+    }

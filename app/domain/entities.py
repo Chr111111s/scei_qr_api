@@ -36,6 +36,7 @@ class UserSummary:
     id: int
     username: str
     full_name: str
+    matricula: str | None = None
 
 
 @dataclass(frozen=True)

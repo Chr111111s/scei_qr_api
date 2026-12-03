@@ -83,7 +83,11 @@ def usage_public(usage: Usage, *, include_alumno: bool = False) -> dict[str, Any
         "equipo": equipment_public(usage.equipo),
     }
     if include_alumno:
-        payload["alumno"] = user_summary(usage.alumno)
+        alumno = user_summary(usage.alumno)
+        if alumno is not None and usage.alumno is not None:
+            # HU-AD-08: el administrador identifica al alumno por su matrícula.
+            alumno["matricula"] = usage.alumno.matricula
+        payload["alumno"] = alumno
     return payload
 
 

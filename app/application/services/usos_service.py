@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 from app.domain.entities import Equipment, Usage
 from app.domain.enums import EstadoUso
 from app.domain.exceptions import (
@@ -7,6 +9,8 @@ from app.domain.exceptions import (
     NotFoundError,
 )
 from app.domain.ports.repositories import EquipmentRepository, UsageRepository
+
+MAX_BUSQUEDA = 100
 
 
 class UsosService:
@@ -86,5 +90,46 @@ class UsosService:
                 raise BadRequestError("antesDeId inválido")
         return await self.usos.list_by_alumno(alumno_id, limit=limit, antes_de_id=antes_de_id)
 
-    async def historial(self, equipo_id: int, alumno_id: int | None) -> list[Usage]:
-        return await self.usos.list_history(equipo_id=equipo_id, alumno_id=alumno_id)
+    async def historial(
+        self,
+        *,
+        equipo_id: int | None = None,
+        alumno_id: int | None = None,
+        alumno: str | None = None,
+        laboratorio: str | None = None,
+        desde: datetime | None = None,
+        hasta: datetime | None = None,
+        orden: str = "inicio",
+        descendente: bool = True,
+        pagina: int = 1,
+        tamano: int = 20,
+    ) -> tuple[list[Usage], int]:
+        """HU-AD-08: registros de uso para el administrador, por páginas."""
+        texto = alumno.strip() if alumno is not None else ""
+        if len(texto) > MAX_BUSQUEDA or "\x00" in texto:
+            raise BadRequestError("Búsqueda inválida")
+        laboratorio = laboratorio.strip() if laboratorio else None
+        if laboratorio is not None and "\x00" in laboratorio:
+            raise BadRequestError("Laboratorio inválido")
+        return await self.usos.list_history(
+            equipo_id=equipo_id,
+            alumno_id=alumno_id,
+            alumno=texto or None,
+            laboratorio=laboratorio or None,
+            desde=self._utc(desde),
+            hasta=self._utc(hasta),
+            orden=orden,
+            descendente=descendente,
+            limit=tamano,
+            offset=(pagina - 1) * tamano,
+        )
+
+    @staticmethod
+    def _utc(fecha: datetime | None) -> datetime | None:
+        """La base guarda UTC sin zona; una fecha sin zona ya se considera UTC."""
+        if fecha is None or fecha.tzinfo is None:
+            return fecha
+        try:
+            return fecha.astimezone(UTC).replace(tzinfo=None)
+        except OverflowError as exc:
+            raise BadRequestError("El rango de fechas no es válido") from exc
