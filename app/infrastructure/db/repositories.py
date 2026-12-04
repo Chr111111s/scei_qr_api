@@ -44,6 +44,7 @@ def _user(row: Usuario) -> User:
         created_at=row.created_at,
         correo=row.correo,
         matricula=row.matricula,
+        sesion_version=row.sesion_version,
     )
 
 
@@ -255,6 +256,15 @@ class SqlAlchemyUserRepository:
     async def clear_fcm_token(self, user_id: int) -> None:
         await self.session.execute(
             update(Usuario).where(Usuario.id == user_id).values(fcm_token=None)
+        )
+        await self.session.commit()
+
+    async def cerrar_sesiones(self, user_id: int) -> None:
+        """HU-GEN-02: invalida todos los tokens de la cuenta y deja de enviarle avisos."""
+        await self.session.execute(
+            update(Usuario)
+            .where(Usuario.id == user_id)
+            .values(sesion_version=Usuario.sesion_version + 1, fcm_token=None)
         )
         await self.session.commit()
 

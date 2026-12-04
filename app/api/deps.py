@@ -65,6 +65,10 @@ async def get_current_user(
     user = await users.find_by_id(user_id)
     if user is None or not user.activo:
         raise UnauthorizedError()
+    # HU-GEN-02: un token anterior al último cierre de sesión (o sin versión) ya no sirve.
+    version = payload.get("ver")
+    if type(version) is not int or version != user.sesion_version:
+        raise UnauthorizedError()
     return CurrentUser(user_id=user.id, username=user.username, role=user.rol)
 
 

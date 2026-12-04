@@ -28,12 +28,15 @@ def test_password_hash_roundtrip() -> None:
 
 
 def test_jwt_payload_contract() -> None:
-    token, expires_in = create_access_token(user_id=7, username="alumno1", role="ALUMNO")
+    token, expires_in = create_access_token(
+        user_id=7, username="alumno1", role="ALUMNO", version=3
+    )
     payload = decode_access_token(token)
     assert expires_in == 28800
     assert payload["sub"] == 7
     assert payload["username"] == "alumno1"
     assert payload["role"] == "ALUMNO"
+    assert payload["ver"] == 3
     assert "exp" in payload
 
 

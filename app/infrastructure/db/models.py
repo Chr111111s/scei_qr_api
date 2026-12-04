@@ -44,6 +44,10 @@ class Usuario(Base):
     rol: Mapped[Rol] = mapped_column(_enum_type(Rol, "Rol"), nullable=False)
     activo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     fcm_token: Mapped[str | None] = mapped_column("fcmToken", Text, unique=True)
+    # HU-GEN-02: se incrementa al cerrar sesión; los tokens con otra versión dejan de servir.
+    sesion_version: Mapped[int] = mapped_column(
+        "sesionVersion", Integer, nullable=False, default=0, server_default="0"
+    )
     created_at: Mapped[datetime] = mapped_column(
         "createdAt", DateTime(timezone=False), nullable=False, server_default=func.now()
     )
