@@ -31,13 +31,17 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def create_access_token(*, user_id: int, username: str, role: str) -> tuple[str, int]:
+def create_access_token(
+    *, user_id: int, username: str, role: str, version: int
+) -> tuple[str, int]:
     expires_in = expiration_to_seconds(settings.jwt_expiration)
     now = datetime.now(UTC)
     payload = {
         "sub": user_id,
         "username": username,
         "role": role,
+        # HU-GEN-02: versión de sesión del usuario; al cerrar sesión deja de coincidir.
+        "ver": version,
         "iat": now,
         "exp": now + timedelta(seconds=expires_in),
     }

@@ -16,6 +16,7 @@ class User:
     created_at: datetime
     correo: str | None = None
     matricula: str | None = None
+    sesion_version: int = 0
 
 
 @dataclass(frozen=True)

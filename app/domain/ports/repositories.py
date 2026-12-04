@@ -55,6 +55,8 @@ class UserRepository(Protocol):
 
     async def clear_fcm_tokens(self, tokens: Sequence[str]) -> None: ...
 
+    async def cerrar_sesiones(self, user_id: int) -> None: ...
+
 
 class EquipmentRepository(Protocol):
     async def find_all(
