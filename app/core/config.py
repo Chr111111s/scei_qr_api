@@ -23,6 +23,11 @@ class Settings(BaseSettings):
     firebase_service_account: str | None = None
     seed_on_start: bool = False
 
+    # HU-AL-04: un uso activo por más de estas horas se cierra solo; la revisión corre
+    # cada `uso_cierre_intervalo` segundos (0 la desactiva).
+    uso_max_horas: float = 4
+    uso_cierre_intervalo: int = 300
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -37,6 +42,20 @@ class Settings(BaseSettings):
         if driver != "local":
             raise ValueError(f'STORAGE_DRIVER="{value}" no está soportado. Usa "local".')
         return driver
+
+    @field_validator("uso_max_horas")
+    @classmethod
+    def validar_uso_max_horas(cls, value: float) -> float:
+        if not 0 < value <= 24:
+            raise ValueError("USO_MAX_HORAS debe estar entre 0 y 24 horas.")
+        return value
+
+    @field_validator("uso_cierre_intervalo")
+    @classmethod
+    def validar_uso_cierre_intervalo(cls, value: int) -> int:
+        if value < 0:
+            raise ValueError("USO_CIERRE_INTERVALO no puede ser negativo.")
+        return value
 
     @property
     def cors_origins(self) -> list[str]:

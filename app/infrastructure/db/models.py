@@ -52,7 +52,7 @@ class Usuario(Base):
         "createdAt", DateTime(timezone=False), nullable=False, server_default=func.now()
     )
 
-    usos: Mapped[list[Uso]] = relationship(back_populates="alumno")
+    usos: Mapped[list[Uso]] = relationship(back_populates="alumno", foreign_keys="Uso.alumno_id")
     incidencias_reportadas: Mapped[list[Incidencia]] = relationship(
         back_populates="reportada_por", foreign_keys="Incidencia.reportada_por_id"
     )
@@ -125,9 +125,15 @@ class Uso(Base):
         _enum_type(EstadoUso, "EstadoUso"), nullable=False, default=EstadoUso.ACTIVO
     )
     idempotency_key: Mapped[str | None] = mapped_column("idempotencyKey", Text)
+    # HU-AL-04: ALUMNO, ADMIN o AUTOMATICO; nulo mientras sigue activo.
+    cierre: Mapped[str | None] = mapped_column(Text)
+    cerrado_por_id: Mapped[int | None] = mapped_column(
+        "cerradoPorId", ForeignKey("Usuario.id", ondelete="SET NULL", onupdate="CASCADE")
+    )
 
     alumno: Mapped[Usuario] = relationship(back_populates="usos", foreign_keys=[alumno_id])
     equipo: Mapped[Equipo] = relationship(back_populates="usos", foreign_keys=[equipo_id])
+    cerrado_por: Mapped[Usuario | None] = relationship(foreign_keys=[cerrado_por_id])
 
 
 class Incidencia(Base):

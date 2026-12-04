@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from app.domain.entities import Incident
+from app.domain.entities import Incident, Usage
 
 
 @dataclass(frozen=True)
@@ -31,3 +31,9 @@ class AvisosIncidenciasPort(Protocol):
     async def estado_cambiado(self, incidencia: Incident) -> None: ...
 
     async def incidencia_disponible(self, incidencia: Incident) -> None: ...
+
+
+class AvisosUsosPort(Protocol):
+    """HU-AL-04: el uso del alumno lo terminó alguien más (o el sistema)."""
+
+    async def uso_cerrado(self, uso: Usage, detalle: str) -> None: ...

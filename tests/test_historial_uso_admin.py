@@ -8,6 +8,7 @@ from time import time_ns
 import pytest
 from sqlalchemy import delete
 
+from app.core.config import settings
 from app.core.security import hash_password
 from app.domain.enums import EstadoUso, Rol
 from app.infrastructure.db.base import utcnow
@@ -18,6 +19,12 @@ RUTA = "/api/v1/usos/historial"
 CLAVE = "Password123!"
 # Todas las horas son UTC sin zona, como las guarda la base.
 BASE = datetime(2026, 3, 10, 12, 0, 0)
+
+
+@pytest.fixture(autouse=True)
+def _sin_cierre_automatico(monkeypatch):
+    """Los usos son de fechas fijas y uno sigue en curso: aquí no se prueba HU-AL-04."""
+    monkeypatch.setattr(settings, "uso_max_horas", 1_000_000)
 
 
 @dataclass

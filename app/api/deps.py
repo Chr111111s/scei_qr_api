@@ -6,7 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.services.auth_service import AuthService
-from app.application.services.avisos_service import AvisosIncidencias
+from app.application.services.avisos_service import AvisosIncidencias, AvisosUsos
 from app.application.services.equipos_service import EquiposService
 from app.application.services.exportacion_service import ExportacionService
 from app.application.services.incidencias_service import IncidenciasService
@@ -109,19 +109,6 @@ def get_auth_service(
     return AuthService(users)
 
 
-def get_equipos_service(
-    equipos: SqlAlchemyEquipmentRepository = Depends(get_equipment_repository),
-) -> EquiposService:
-    return EquiposService(equipos, QrCodeGenerator(), QrLabelExporter())
-
-
-def get_usos_service(
-    usos: SqlAlchemyUsageRepository = Depends(get_usage_repository),
-    equipos: SqlAlchemyEquipmentRepository = Depends(get_equipment_repository),
-) -> UsosService:
-    return UsosService(usos, equipos)
-
-
 def get_storage() -> LocalStorage:
     return LocalStorage()
 
@@ -148,6 +135,39 @@ def get_avisos(
     despacho: DespachoPush = Depends(get_despacho),
 ) -> AvisosIncidencias:
     return AvisosIncidencias(usuarios, despacho)
+
+
+def get_avisos_usos(
+    usuarios: SqlAlchemyUserRepository = Depends(get_user_repository),
+    despacho: DespachoPush = Depends(get_despacho),
+) -> AvisosUsos:
+    return AvisosUsos(usuarios, despacho)
+
+
+def get_equipos_service(
+    equipos: SqlAlchemyEquipmentRepository = Depends(get_equipment_repository),
+    avisos_usos: AvisosUsos = Depends(get_avisos_usos),
+) -> EquiposService:
+    return EquiposService(equipos, QrCodeGenerator(), QrLabelExporter(), avisos_usos)
+
+
+def get_usos_service(
+    usos: SqlAlchemyUsageRepository = Depends(get_usage_repository),
+    equipos: SqlAlchemyEquipmentRepository = Depends(get_equipment_repository),
+    avisos_usos: AvisosUsos = Depends(get_avisos_usos),
+) -> UsosService:
+    return UsosService(usos, equipos, avisos_usos)
+
+
+async def cerrar_usos_vencidos() -> int:
+    """HU-AL-04: una revisión del cierre automático, con su propia sesión."""
+    async with SessionLocal() as session:
+        servicio = UsosService(
+            SqlAlchemyUsageRepository(session),
+            SqlAlchemyEquipmentRepository(session),
+            AvisosUsos(SqlAlchemyUserRepository(session), _despacho),
+        )
+        return len(await servicio.cerrar_vencidos())
 
 
 def get_usuarios_service(

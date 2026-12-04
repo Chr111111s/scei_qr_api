@@ -25,12 +25,19 @@ async def iniciar(
     return usage_public(usage)
 
 
+AlumnoOAdmin = Annotated[CurrentUser, Depends(require_roles(Rol.ALUMNO, Rol.ADMIN))]
+
+
 @router.patch("/{usage_id}/finalizar")
 async def finalizar(
     usage_id: int,
-    user: AlumnoUser,
+    user: AlumnoOAdmin,
     service: Annotated[UsosService, Depends(get_usos_service)],
 ) -> dict:
+    """HU-AL-04: el alumno finaliza el suyo; el administrador, cualquiera que siga activo."""
+    if user.role == Rol.ADMIN:
+        usage = await service.finalizar_admin(usage_id, user.user_id)
+        return usage_public(usage, include_alumno=True)
     usage = await service.finalizar(usage_id, user.user_id)
     return usage_public(usage)
 

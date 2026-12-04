@@ -1,10 +1,10 @@
-"""HU-AL-09 y HU-ST-08: a quién se avisa y qué dice cada notificación."""
+"""HU-AL-09, HU-ST-08 y HU-AL-04: a quién se avisa y qué dice cada notificación."""
 
 from collections.abc import Awaitable, Callable
 
-from app.domain.entities import Incident, User
-from app.domain.enums import EstadoIncidencia, Rol, TipoIncidencia
-from app.domain.ports.push import AvisoPush, AvisosIncidenciasPort
+from app.domain.entities import Incident, Usage, User
+from app.domain.enums import CierreUso, EstadoIncidencia, Rol, TipoIncidencia
+from app.domain.ports.push import AvisoPush, AvisosIncidenciasPort, AvisosUsosPort
 from app.domain.ports.repositories import UserRepository
 
 # La solución puede ser larga: la notificación muestra solo el inicio.
@@ -75,6 +75,22 @@ def aviso_estado(incidencia: Incident, alumno: User) -> AvisoPush | None:
     )
 
 
+def aviso_uso_cerrado(uso: Usage, alumno: User, detalle: str) -> AvisoPush:
+    """HU-AL-04: equipo, quién lo cerró y qué pasó."""
+    equipo = uso.equipo.codigo if uso.equipo else f"Equipo {uso.equipo_id}"
+    titulo = (
+        f"Tu uso de {equipo} se cerró automáticamente"
+        if uso.cierre == CierreUso.AUTOMATICO
+        else f"Administración finalizó tu uso de {equipo}"
+    )
+    return AvisoPush(
+        token=alumno.fcm_token or "",
+        titulo=titulo,
+        cuerpo=detalle,
+        datos={"tipo": "uso", "usoId": str(uso.id), "usuarioId": str(alumno.id)},
+    )
+
+
 def _datos(tipo: str, incidencia: Incident, destinatario: User) -> dict[str, str]:
     return {
         "tipo": tipo,
@@ -109,3 +125,16 @@ class AvisosIncidencias(AvisosIncidenciasPort):
     async def _enviar(self, avisos: list[AvisoPush]) -> None:
         if avisos:
             await self.despachar(avisos)
+
+
+class AvisosUsos(AvisosUsosPort):
+    def __init__(self, usuarios: UserRepository, despachar: Despacho) -> None:
+        self.usuarios = usuarios
+        self.despachar = despachar
+
+    async def uso_cerrado(self, uso: Usage, detalle: str) -> None:
+        """Solo el alumno del uso, si sigue activo y registró su teléfono."""
+        alumno = await self.usuarios.find_by_id(uso.alumno_id)
+        if alumno is None or not alumno.activo or not alumno.fcm_token:
+            return
+        await self.despachar([aviso_uso_cerrado(uso, alumno, detalle)])

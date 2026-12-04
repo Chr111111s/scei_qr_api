@@ -60,9 +60,7 @@ class _FakeUsos:
     async def find_active_by_equipo(self, equipo_id: int) -> Usage | None:
         return self.activo_equipo
 
-    async def find_by_idempotency_key(
-        self, alumno_id: int, idempotency_key: str
-    ) -> Usage | None:
+    async def find_by_idempotency_key(self, alumno_id: int, idempotency_key: str) -> Usage | None:
         self.consultas_clave.append((alumno_id, idempotency_key))
         return self.existente_por_clave
 
@@ -71,6 +69,10 @@ class _FakeUsos:
     ) -> Usage:
         self.created = _uso(alumno_id=alumno_id, equipo_id=equipo_id)
         return self.created
+
+    async def cerrar_vencidos(self, limite, *, alumno_id=None, equipo_id=None) -> list[Usage]:
+        """HU-AL-04: aquí ningún uso está vencido."""
+        return []
 
 
 async def test_iniciar_crea_el_uso_cuando_no_hay_duplicados() -> None:
@@ -93,7 +95,10 @@ async def test_iniciar_rechaza_equipo_ya_en_uso_por_otro_alumno() -> None:
     with pytest.raises(ConflictError) as exc:
         await service.iniciar("qr-token", alumno_id=1)
 
-    assert "ya está en uso" in str(exc.value)
+    assert str(exc.value) == (
+        'El equipo "LAB-PC-001" ya está en uso por otro alumno. '
+        "Pide a administración que lo finalice o espera a que se libere."
+    )
     assert usos.created is None
 
 

@@ -1,11 +1,15 @@
+import logging
 from typing import Any
 from uuid import uuid4
 
 from app.domain.entities import Equipment
 from app.domain.exceptions import ConflictError, NotFoundError
 from app.domain.ports.exports import QrLabelExporterPort
+from app.domain.ports.push import AvisosUsosPort
 from app.domain.ports.repositories import EquipmentRepository
 from app.domain.ports.storage import QrGeneratorPort
+
+logger = logging.getLogger(__name__)
 
 
 class EquiposService:
@@ -14,10 +18,12 @@ class EquiposService:
         equipos: EquipmentRepository,
         qr_generator: QrGeneratorPort,
         label_exporter: QrLabelExporterPort,
+        avisos_usos: AvisosUsosPort | None = None,
     ) -> None:
         self.equipos = equipos
         self.qr_generator = qr_generator
         self.label_exporter = label_exporter
+        self.avisos_usos = avisos_usos
 
     async def find_all(
         self,
@@ -60,14 +66,27 @@ class EquiposService:
             qr_token=str(uuid4()),
         )
 
-    async def update(self, equipment_id: int, values: dict[str, Any]) -> Equipment:
-        await self.find_one(equipment_id)
+    async def update(
+        self, equipment_id: int, values: dict[str, Any], *, autor_id: int | None = None
+    ) -> Equipment:
+        actual = await self.find_one(equipment_id)
         codigo = values.get("codigo")
         if codigo is not None:
             existing = await self.equipos.find_by_code(codigo)
             if existing is not None and existing.id != equipment_id:
                 raise ConflictError(f'El código "{codigo}" ya está registrado')
-        return await self.equipos.update(equipment_id, values)
+        if not (actual.activo and values.get("activo") is False):
+            return await self.equipos.update(equipment_id, values)
+        # HU-AL-04: un equipo dado de baja no puede seguir en uso.
+        equipo, uso = await self.equipos.update_cerrando_uso(
+            equipment_id, values, autor_id=autor_id
+        )
+        if uso is not None and self.avisos_usos is not None:
+            try:
+                await self.avisos_usos.uso_cerrado(uso, "El equipo fue dado de baja.")
+            except Exception:
+                logger.exception("No se pudo avisar el cierre del uso %s", uso.id)
+        return equipo
 
     async def get_qr_document(self, equipment_id: int, format: str) -> tuple[bytes, str, str]:
         """Devuelve (contenido, content-type, nombre de archivo).
