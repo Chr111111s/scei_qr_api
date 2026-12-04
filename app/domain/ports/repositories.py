@@ -47,6 +47,10 @@ class UserRepository(Protocol):
 
     async def update(self, user_id: int, values: dict[str, Any]) -> User: ...
 
+    async def update_liberando(
+        self, user_id: int, values: dict[str, Any], *, autor_id: int, motivo: str
+    ) -> tuple[User, list[int]]: ...
+
     async def update_fcm_token(self, user_id: int, token: str) -> bool:
         """Asigna el token; si lo tenía otro usuario (mismo teléfono), se le quita."""
         ...

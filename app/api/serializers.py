@@ -136,6 +136,7 @@ def incident_detail(
                 "estadoNuevo": cambio.nuevo.value,
                 "fecha": iso_timestamp(cambio.creado_en),
                 "usuario": user_summary(cambio.usuario),
+                "motivo": cambio.motivo,
             }
             for cambio in cambios
         ],

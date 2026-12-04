@@ -44,6 +44,16 @@ def aviso_nueva(incidencia: Incident, tecnico: User) -> AvisoPush:
     )
 
 
+def aviso_disponible(incidencia: Incident, tecnico: User) -> AvisoPush:
+    """HU-AD-03: su técnico fue dado de baja y volvió a Pendiente."""
+    return AvisoPush(
+        token=tecnico.fcm_token or "",
+        titulo=f"Incidencia {incidencia.folio} disponible de nuevo",
+        cuerpo=f"{_lugar(incidencia)} — {TIPOS[incidencia.tipo]}: {incidencia.titulo}",
+        datos=_datos("incidencia", incidencia, tecnico),
+    )
+
+
 def aviso_estado(incidencia: Incident, alumno: User) -> AvisoPush | None:
     """HU-AL-09: solo "En atención" y "Resuelta"."""
     lugar = _lugar(incidencia)
@@ -82,6 +92,11 @@ class AvisosIncidencias(AvisosIncidenciasPort):
         """Todos los técnicos activos con teléfono registrado."""
         tecnicos = await self.usuarios.find_all(rol=Rol.SOPORTE, activo=True, q=None)
         await self._enviar([aviso_nueva(incidencia, t) for t in tecnicos if t.fcm_token])
+
+    async def incidencia_disponible(self, incidencia: Incident) -> None:
+        """Igual que una nueva: todos los técnicos activos con teléfono registrado."""
+        tecnicos = await self.usuarios.find_all(rol=Rol.SOPORTE, activo=True, q=None)
+        await self._enviar([aviso_disponible(incidencia, t) for t in tecnicos if t.fcm_token])
 
     async def estado_cambiado(self, incidencia: Incident) -> None:
         """Solo el alumno que reportó."""

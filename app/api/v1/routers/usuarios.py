@@ -62,10 +62,13 @@ async def detalle(
 async def actualizar(
     user_id: int,
     body: UpdateUsuarioRequest,
-    _: AdminUser,
+    admin: AdminUser,
     service: Annotated[UsuariosService, Depends(get_usuarios_service)],
 ) -> dict:
     values = body.model_dump(exclude_unset=True)
     password = values.pop("password", None)
-    user = await service.update(user_id, values=values, password=password)
-    return user_public(user)
+    user, liberadas = await service.update(
+        user_id, values=values, password=password, autor_id=admin.user_id
+    )
+    # HU-AD-03: cuántas incidencias en atención volvieron a Pendiente.
+    return {**user_public(user), "incidenciasLiberadas": len(liberadas)}

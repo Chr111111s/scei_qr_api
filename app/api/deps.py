@@ -109,12 +109,6 @@ def get_auth_service(
     return AuthService(users)
 
 
-def get_usuarios_service(
-    users: SqlAlchemyUserRepository = Depends(get_user_repository),
-) -> UsuariosService:
-    return UsuariosService(users)
-
-
 def get_equipos_service(
     equipos: SqlAlchemyEquipmentRepository = Depends(get_equipment_repository),
 ) -> EquiposService:
@@ -154,6 +148,14 @@ def get_avisos(
     despacho: DespachoPush = Depends(get_despacho),
 ) -> AvisosIncidencias:
     return AvisosIncidencias(usuarios, despacho)
+
+
+def get_usuarios_service(
+    users: SqlAlchemyUserRepository = Depends(get_user_repository),
+    incidencias: SqlAlchemyIncidentRepository = Depends(get_incident_repository),
+    avisos: AvisosIncidencias = Depends(get_avisos),
+) -> UsuariosService:
+    return UsuariosService(users, incidencias, avisos)
 
 
 def get_incidencias_service(
