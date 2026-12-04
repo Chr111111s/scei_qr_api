@@ -83,8 +83,11 @@ def usage_public(usage: Usage, *, include_alumno: bool = False) -> dict[str, Any
         "fin": iso_timestamp(usage.fin),
         "estado": usage.estado.value,
         "equipo": equipment_public(usage.equipo),
+        # HU-AL-04: ALUMNO, ADMIN o AUTOMATICO; nulo mientras sigue activo.
+        "cierre": usage.cierre.value if usage.cierre else None,
     }
     if include_alumno:
+        payload["cerradoPor"] = user_summary(usage.cerrado_por)
         alumno = user_summary(usage.alumno)
         if alumno is not None and usage.alumno is not None:
             # HU-AD-08: el administrador identifica al alumno por su matrícula.

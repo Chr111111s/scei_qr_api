@@ -15,6 +15,7 @@ from openpyxl import load_workbook
 from sqlalchemy import delete
 
 from app.application.services import exportacion_service
+from app.core.config import settings
 from app.core.security import hash_password
 from app.domain.enums import EstadoIncidencia, EstadoUso, Rol, TipoIncidencia
 from app.infrastructure.db.base import utcnow
@@ -28,6 +29,12 @@ PENDIENTE, EN_ATENCION, RESUELTA = EstadoIncidencia
 ZONA = -360  # UTC-06:00
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 H = timedelta(hours=1)
+
+
+@pytest.fixture(autouse=True)
+def _sin_cierre_automatico(monkeypatch):
+    """Los usos son de fechas fijas y uno sigue en curso: aquí no se prueba HU-AL-04."""
+    monkeypatch.setattr(settings, "uso_max_horas", 1_000_000)
 
 
 @dataclass

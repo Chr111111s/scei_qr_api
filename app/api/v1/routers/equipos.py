@@ -102,10 +102,12 @@ async def detalle(
 async def actualizar(
     equipment_id: int,
     body: UpdateEquipoRequest,
-    _: AdminUser,
+    admin: AdminUser,
     service: Annotated[EquiposService, Depends(get_equipos_service)],
 ) -> dict:
-    equipo = await service.update(equipment_id, body.model_dump(exclude_unset=True))
+    equipo = await service.update(
+        equipment_id, body.model_dump(exclude_unset=True), autor_id=admin.user_id
+    )
     return equipment_public(equipo)
 
 

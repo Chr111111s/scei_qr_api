@@ -97,6 +97,13 @@ class UsuariosService:
         if password:
             clean_values["password_hash"] = hash_password(password)
 
+        if self._deja_de_ser_alumno(user, clean_values):
+            # HU-AL-04: un alumno dado de baja no conserva un equipo ocupado.
+            actualizado, _ = await self.users.update_cerrando_uso(
+                user_id, clean_values, autor_id=autor_id
+            )
+            return actualizado, []
+
         motivo = self._motivo_para_liberar(user, clean_values)
         if motivo is None or autor_id is None:
             return await self.users.update(user_id, clean_values), []
@@ -105,6 +112,12 @@ class UsuariosService:
         )
         await self._avisar_disponibles(liberadas)
         return actualizado, liberadas
+
+    @staticmethod
+    def _deja_de_ser_alumno(user: User, values: dict[str, Any]) -> bool:
+        return user.rol == Rol.ALUMNO and (
+            not values.get("activo", user.activo) or values.get("rol", user.rol) != Rol.ALUMNO
+        )
 
     @staticmethod
     def _motivo_para_liberar(user: User, values: dict[str, Any]) -> str | None:

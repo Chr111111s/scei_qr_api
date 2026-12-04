@@ -1,22 +1,46 @@
-from datetime import UTC, datetime
+import logging
+from datetime import UTC, datetime, timedelta
 
+from app.core.config import settings
 from app.domain.entities import Equipment, Usage
-from app.domain.enums import EstadoUso
+from app.domain.enums import CierreUso
 from app.domain.exceptions import (
     BadRequestError,
     ConflictError,
     ForbiddenError,
     NotFoundError,
 )
+from app.domain.ports.push import AvisosUsosPort
 from app.domain.ports.repositories import EquipmentRepository, UsageRepository
 
+logger = logging.getLogger(__name__)
+
 MAX_BUSQUEDA = 100
+OTRA_VEZ = "Si sigues en el equipo, escanea su QR de nuevo."
+
+
+def horas_texto(horas: float) -> str:
+    """4 → "4 horas", 1 → "1 hora", 1.5 → "1.5 horas"."""
+    numero = f"{horas:g}"
+    return f"{numero} hora" if horas == 1 else f"{numero} horas"
 
 
 class UsosService:
-    def __init__(self, usos: UsageRepository, equipos: EquipmentRepository) -> None:
+    def __init__(
+        self,
+        usos: UsageRepository,
+        equipos: EquipmentRepository,
+        avisos: AvisosUsosPort | None = None,
+        max_horas: float | None = None,
+    ) -> None:
         self.usos = usos
         self.equipos = equipos
+        self.avisos = avisos
+        self.max_horas = settings.uso_max_horas if max_horas is None else max_horas
+
+    @property
+    def limite(self) -> timedelta:
+        return timedelta(hours=self.max_horas)
 
     async def iniciar(
         self, qr_token: str, alumno_id: int, idempotency_key: str | None = None
@@ -30,6 +54,8 @@ class UsosService:
         if equipo is None or not equipo.activo:
             raise NotFoundError("QR no válido o equipo inactivo")
 
+        # HU-AL-04: un uso olvidado no bloquea al alumno ni al equipo.
+        await self._cerrar_vencidos(alumno_id=alumno_id, equipo_id=equipo.id)
         conflicto = await self._conflicto(equipo, alumno_id)
         if conflicto is None:
             try:
@@ -76,9 +102,56 @@ class UsosService:
             raise NotFoundError(f"Uso {usage_id} no encontrado")
         if uso.alumno_id != alumno_id:
             raise ForbiddenError("Solo puede finalizar sus propios usos")
-        if uso.estado == EstadoUso.FINALIZADO:
-            raise ConflictError("El uso ya fue finalizado")
-        return await self.usos.finalize(usage_id)
+        return await self._finalizar(uso, CierreUso.ALUMNO, alumno_id)
+
+    async def finalizar_admin(self, usage_id: int, admin_id: int) -> Usage:
+        """HU-AL-04: el administrador cierra un uso que el alumno olvidó."""
+        uso = await self.usos.find_by_id(usage_id)
+        if uso is None:
+            raise NotFoundError(f"Uso {usage_id} no encontrado")
+        cerrado = await self._finalizar(uso, CierreUso.ADMIN, admin_id)
+        await self._avisar(cerrado, f"Lo finalizó administración. {OTRA_VEZ}")
+        return cerrado
+
+    async def _finalizar(self, uso: Usage, cierre: CierreUso, autor_id: int) -> Usage:
+        # Si ya cumplió el máximo, termina como cierre automático y no con la hora de ahora.
+        await self._cerrar_vencidos(alumno_id=uso.alumno_id)
+        cerrado = await self.usos.finalize(uso.id, cierre=cierre, cerrado_por_id=autor_id)
+        if cerrado is not None:
+            return cerrado
+        actual = await self.usos.find_by_id(uso.id)
+        raise ConflictError(self._ya_cerrado(actual or uso))
+
+    def _ya_cerrado(self, uso: Usage) -> str:
+        if uso.cierre == CierreUso.AUTOMATICO:
+            return f"El uso se cerró automáticamente al cumplir {horas_texto(self.max_horas)}."
+        if uso.cierre == CierreUso.ADMIN:
+            return "Administración ya finalizó este uso."
+        return "El uso ya fue finalizado"
+
+    async def cerrar_vencidos(self) -> list[Usage]:
+        """HU-AL-04: la revisión periódica; devuelve los que cerró."""
+        return await self._cerrar_vencidos()
+
+    async def _cerrar_vencidos(
+        self, *, alumno_id: int | None = None, equipo_id: int | None = None
+    ) -> list[Usage]:
+        cerrados = await self.usos.cerrar_vencidos(
+            self.limite, alumno_id=alumno_id, equipo_id=equipo_id
+        )
+        detalle = f"Pasaron {horas_texto(self.max_horas)} sin finalizarlo. {OTRA_VEZ}"
+        for uso in cerrados:
+            await self._avisar(uso, detalle)
+        return cerrados
+
+    async def _avisar(self, uso: Usage, detalle: str) -> None:
+        """Avisar nunca hace fallar lo que ya se guardó."""
+        if self.avisos is None:
+            return
+        try:
+            await self.avisos.uso_cerrado(uso, detalle)
+        except Exception:
+            logger.exception("No se pudo avisar el cierre del uso %s", uso.id)
 
     async def mis_registros(
         self, alumno_id: int, *, limit: int | None = None, antes_de_id: int | None = None
@@ -88,6 +161,7 @@ class UsosService:
             # Mismo error si no existe o es ajeno: no revela registros de otros alumnos.
             if limite is None or limite.alumno_id != alumno_id:
                 raise BadRequestError("antesDeId inválido")
+        await self._cerrar_vencidos(alumno_id=alumno_id)
         return await self.usos.list_by_alumno(alumno_id, limit=limit, antes_de_id=antes_de_id)
 
     async def historial(
@@ -111,6 +185,7 @@ class UsosService:
         laboratorio = laboratorio.strip() if laboratorio else None
         if laboratorio is not None and "\x00" in laboratorio:
             raise BadRequestError("Laboratorio inválido")
+        await self._cerrar_vencidos()
         return await self.usos.list_history(
             equipo_id=equipo_id,
             alumno_id=alumno_id,

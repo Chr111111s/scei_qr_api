@@ -60,9 +60,7 @@ class _FakeUsos:
     async def find_active_by_equipo(self, equipo_id: int) -> Usage | None:
         return self.activo_equipo
 
-    async def find_by_idempotency_key(
-        self, alumno_id: int, idempotency_key: str
-    ) -> Usage | None:
+    async def find_by_idempotency_key(self, alumno_id: int, idempotency_key: str) -> Usage | None:
         self.consultas_clave.append((alumno_id, idempotency_key))
         return self.existente_por_clave
 
@@ -71,6 +69,10 @@ class _FakeUsos:
     ) -> Usage:
         self.created = _uso(alumno_id=alumno_id, equipo_id=equipo_id)
         return self.created
+
+    async def cerrar_vencidos(self, limite, *, alumno_id=None, equipo_id=None) -> list[Usage]:
+        """HU-AL-04: aquí ningún uso está vencido."""
+        return []
 
 
 async def test_iniciar_crea_el_uso_cuando_no_hay_duplicados() -> None:

@@ -19,7 +19,7 @@ from app.domain.entities import (
     User,
     UserSummary,
 )
-from app.domain.enums import EstadoIncidencia, EstadoUso, Rol, TipoIncidencia
+from app.domain.enums import CierreUso, EstadoIncidencia, EstadoUso, Rol, TipoIncidencia
 from app.domain.exceptions import ConflictError
 from app.infrastructure.db.base import utcnow
 from app.infrastructure.db.models import (
@@ -103,7 +103,41 @@ def _usage(row: Uso) -> Usage:
         equipo=_equipment(row.equipo) if row.equipo is not None else None,
         alumno=_summary(row.alumno) if row.alumno is not None else None,
         idempotency_key=row.idempotency_key,
+        cierre=CierreUso(row.cierre) if row.cierre else None,
+        cerrado_por=_summary(row.cerrado_por),
     )
+
+
+def _carga_uso() -> tuple[Any, ...]:
+    """Todo lo que `_usage` lee: en async no se puede cargar después."""
+    return (selectinload(Uso.equipo), selectinload(Uso.alumno), selectinload(Uso.cerrado_por))
+
+
+async def _cerrar_uso_activo(
+    session: AsyncSession, condicion: Any, *, cerrado_por_id: int | None
+) -> int | None:
+    """HU-AL-04: cierra el uso activo que cumpla la condición, sin confirmar la transacción."""
+    result = await session.execute(
+        update(Uso)
+        .where(condicion, Uso.estado == EstadoUso.ACTIVO)
+        .values(
+            fin=utcnow(),
+            estado=EstadoUso.FINALIZADO,
+            cierre=CierreUso.ADMIN.value,
+            cerrado_por_id=cerrado_por_id,
+        )
+        .returning(Uso.id)
+    )
+    return result.scalar_one_or_none()
+
+
+async def _usos_por_id(session: AsyncSession, ids: Sequence[int]) -> list[Usage]:
+    if not ids:
+        return []
+    result = await session.execute(
+        select(Uso).where(Uso.id.in_(ids)).options(*_carga_uso()).order_by(Uso.id)
+    )
+    return [_usage(row) for row in result.scalars().all()]
 
 
 def _incident(row: Incidencia) -> Incident:
@@ -238,6 +272,23 @@ class SqlAlchemyUserRepository:
         await self.session.commit()
         await self.session.refresh(row)
         return _user(row)
+
+    async def update_cerrando_uso(
+        self, user_id: int, values: dict[str, Any], *, autor_id: int | None
+    ) -> tuple[User, Usage | None]:
+        """HU-AL-04: guarda el cambio y cierra el uso activo del alumno en la misma transacción."""
+        row = await self.session.get(Usuario, user_id)
+        if row is None:
+            raise LookupError(user_id)
+        for key, value in values.items():
+            setattr(row, key, value)
+        uso_id = await _cerrar_uso_activo(
+            self.session, Uso.alumno_id == user_id, cerrado_por_id=autor_id
+        )
+        await self.session.commit()
+        await self.session.refresh(row)
+        usos = await _usos_por_id(self.session, [uso_id] if uso_id else [])
+        return _user(row), (usos[0] if usos else None)
 
     async def update_liberando(
         self, user_id: int, values: dict[str, Any], *, autor_id: int, motivo: str
@@ -387,6 +438,23 @@ class SqlAlchemyEquipmentRepository:
         await self.session.refresh(row)
         return _equipment(row)
 
+    async def update_cerrando_uso(
+        self, equipment_id: int, values: dict[str, Any], *, autor_id: int | None
+    ) -> tuple[Equipment, Usage | None]:
+        """HU-AL-04: guarda el cambio y cierra el uso activo del equipo en la misma transacción."""
+        row = await self.session.get(Equipo, equipment_id)
+        if row is None:
+            raise LookupError(equipment_id)
+        for key, value in values.items():
+            setattr(row, key, value)
+        uso_id = await _cerrar_uso_activo(
+            self.session, Uso.equipo_id == equipment_id, cerrado_por_id=autor_id
+        )
+        await self.session.commit()
+        await self.session.refresh(row)
+        usos = await _usos_por_id(self.session, [uso_id] if uso_id else [])
+        return _equipment(row), (usos[0] if usos else None)
+
     async def update_qr_token(self, equipment_id: int, qr_token: str) -> Equipment:
         return await self.update(equipment_id, {"qr_token": qr_token})
 
@@ -399,7 +467,7 @@ class SqlAlchemyUsageRepository:
         stmt = (
             select(Uso)
             .where(Uso.alumno_id == alumno_id, Uso.estado == EstadoUso.ACTIVO)
-            .options(selectinload(Uso.equipo), selectinload(Uso.alumno))
+            .options(*_carga_uso())
             .limit(1)
         )
         result = await self.session.execute(stmt)
@@ -410,7 +478,7 @@ class SqlAlchemyUsageRepository:
         stmt = (
             select(Uso)
             .where(Uso.equipo_id == equipo_id, Uso.estado == EstadoUso.ACTIVO)
-            .options(selectinload(Uso.equipo), selectinload(Uso.alumno))
+            .options(*_carga_uso())
             .limit(1)
         )
         result = await self.session.execute(stmt)
@@ -418,11 +486,7 @@ class SqlAlchemyUsageRepository:
         return _usage(row) if row else None
 
     async def find_by_id(self, usage_id: int) -> Usage | None:
-        stmt = (
-            select(Uso)
-            .where(Uso.id == usage_id)
-            .options(selectinload(Uso.equipo), selectinload(Uso.alumno))
-        )
+        stmt = select(Uso).where(Uso.id == usage_id).options(*_carga_uso())
         result = await self.session.execute(stmt)
         row = result.scalar_one_or_none()
         return _usage(row) if row else None
@@ -434,7 +498,7 @@ class SqlAlchemyUsageRepository:
                 Uso.alumno_id == alumno_id,
                 Uso.idempotency_key == idempotency_key,
             )
-            .options(selectinload(Uso.equipo), selectinload(Uso.alumno))
+            .options(*_carga_uso())
             .limit(1)
         )
         result = await self.session.execute(stmt)
@@ -466,14 +530,63 @@ class SqlAlchemyUsageRepository:
         assert created is not None
         return created
 
-    async def finalize(self, usage_id: int) -> Usage:
-        await self.session.execute(
-            update(Uso).where(Uso.id == usage_id).values(fin=utcnow(), estado=EstadoUso.FINALIZADO)
+    async def finalize(
+        self, usage_id: int, *, cierre: CierreUso, cerrado_por_id: int | None
+    ) -> Usage | None:
+        """Solo si sigue activo: entre dos cierres simultáneos gana uno; el otro recibe None."""
+        result = await self.session.execute(
+            update(Uso)
+            .where(Uso.id == usage_id, Uso.estado == EstadoUso.ACTIVO)
+            .values(
+                fin=utcnow(),
+                estado=EstadoUso.FINALIZADO,
+                cierre=cierre.value,
+                cerrado_por_id=cerrado_por_id,
+            )
+            .returning(Uso.id)
         )
+        cerrado = result.scalar_one_or_none()
         await self.session.commit()
-        updated = await self.find_by_id(usage_id)
-        assert updated is not None
-        return updated
+        if cerrado is None:
+            return None
+        return await self.find_by_id(usage_id)
+
+    async def cerrar_vencidos(
+        self,
+        limite: timedelta,
+        *,
+        alumno_id: int | None = None,
+        equipo_id: int | None = None,
+    ) -> list[Usage]:
+        """HU-AL-04: cierra los usos activos que ya duraron `limite`.
+
+        Terminan al cumplirlo, no ahora: la duración no crece por el olvido. Con
+        `alumno_id` o `equipo_id` solo revisa los de ese alumno o ese equipo.
+        """
+        condiciones: list[Any] = [
+            Uso.estado == EstadoUso.ACTIVO,
+            Uso.inicio <= utcnow() - limite,
+        ]
+        alcance = [
+            *([Uso.alumno_id == alumno_id] if alumno_id is not None else []),
+            *([Uso.equipo_id == equipo_id] if equipo_id is not None else []),
+        ]
+        if alcance:
+            condiciones.append(or_(*alcance))
+        result = await self.session.execute(
+            update(Uso)
+            .where(*condiciones)
+            .values(
+                fin=Uso.inicio + limite,
+                estado=EstadoUso.FINALIZADO,
+                cierre=CierreUso.AUTOMATICO.value,
+                cerrado_por_id=None,
+            )
+            .returning(Uso.id)
+        )
+        ids = sorted(result.scalars().all())
+        await self.session.commit()
+        return await _usos_por_id(self.session, ids)
 
     async def list_by_alumno(
         self, alumno_id: int, *, limit: int | None = None, antes_de_id: int | None = None
@@ -482,7 +595,7 @@ class SqlAlchemyUsageRepository:
         stmt = (
             select(Uso)
             .where(Uso.alumno_id == alumno_id)
-            .options(selectinload(Uso.equipo), selectinload(Uso.alumno))
+            .options(*_carga_uso())
             .order_by(Uso.inicio.desc(), Uso.id.desc())
         )
         if antes_de_id is not None:
@@ -561,7 +674,7 @@ class SqlAlchemyUsageRepository:
         # Los usos en curso (sin fin) y los equipos sin laboratorio van al final.
         # El inicio y el id desempatan: sin ellos las páginas repetirían u omitirían usos.
         stmt = (
-            base.options(selectinload(Uso.equipo), selectinload(Uso.alumno))
+            base.options(*_carga_uso())
             .order_by(principal.nulls_last(), Uso.inicio.desc(), Uso.id.desc())
             .offset(offset)
         )
@@ -1237,11 +1350,7 @@ class SqlAlchemyReportRepository:
         ]
 
     async def list_usages_for_export(self) -> list[Usage]:
-        stmt = (
-            select(Uso)
-            .options(selectinload(Uso.equipo), selectinload(Uso.alumno))
-            .order_by(Uso.inicio.desc())
-        )
+        stmt = select(Uso).options(*_carga_uso()).order_by(Uso.inicio.desc())
         result = await self.session.execute(stmt)
         return [_usage(row) for row in result.scalars().all()]
 

@@ -12,6 +12,14 @@ class EstadoUso(StrEnum):
     FINALIZADO = "FINALIZADO"
 
 
+class CierreUso(StrEnum):
+    """HU-AL-04: quién terminó el uso."""
+
+    ALUMNO = "ALUMNO"
+    ADMIN = "ADMIN"
+    AUTOMATICO = "AUTOMATICO"
+
+
 class EstadoIncidencia(StrEnum):
     PENDIENTE = "PENDIENTE"
     EN_ATENCION = "EN_ATENCION"

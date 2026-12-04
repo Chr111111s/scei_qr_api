@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Protocol
 
 from app.domain.entities import (
@@ -11,7 +11,7 @@ from app.domain.entities import (
     Usage,
     User,
 )
-from app.domain.enums import EstadoIncidencia, Rol, TipoIncidencia
+from app.domain.enums import CierreUso, EstadoIncidencia, Rol, TipoIncidencia
 
 
 class UserRepository(Protocol):
@@ -50,6 +50,10 @@ class UserRepository(Protocol):
     async def update_liberando(
         self, user_id: int, values: dict[str, Any], *, autor_id: int, motivo: str
     ) -> tuple[User, list[int]]: ...
+
+    async def update_cerrando_uso(
+        self, user_id: int, values: dict[str, Any], *, autor_id: int | None
+    ) -> tuple[User, Usage | None]: ...
 
     async def update_fcm_token(self, user_id: int, token: str) -> bool:
         """Asigna el token; si lo tenía otro usuario (mismo teléfono), se le quita."""
@@ -93,6 +97,10 @@ class EquipmentRepository(Protocol):
 
     async def update_qr_token(self, equipment_id: int, qr_token: str) -> Equipment: ...
 
+    async def update_cerrando_uso(
+        self, equipment_id: int, values: dict[str, Any], *, autor_id: int | None
+    ) -> tuple[Equipment, Usage | None]: ...
+
 
 class UsageRepository(Protocol):
     async def find_active_by_alumno(self, alumno_id: int) -> Usage | None: ...
@@ -109,7 +117,17 @@ class UsageRepository(Protocol):
         self, *, alumno_id: int, equipo_id: int, idempotency_key: str | None = None
     ) -> Usage: ...
 
-    async def finalize(self, usage_id: int) -> Usage: ...
+    async def finalize(
+        self, usage_id: int, *, cierre: CierreUso, cerrado_por_id: int | None
+    ) -> Usage | None: ...
+
+    async def cerrar_vencidos(
+        self,
+        limite: timedelta,
+        *,
+        alumno_id: int | None = None,
+        equipo_id: int | None = None,
+    ) -> list[Usage]: ...
 
     async def list_by_alumno(
         self, alumno_id: int, *, limit: int | None = None, antes_de_id: int | None = None

@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from app.domain.enums import EstadoIncidencia, EstadoUso, Rol, TipoIncidencia
+from app.domain.enums import CierreUso, EstadoIncidencia, EstadoUso, Rol, TipoIncidencia
 
 
 @dataclass(frozen=True)
@@ -51,6 +51,9 @@ class Usage:
     equipo: Equipment | None = None
     alumno: UserSummary | None = None
     idempotency_key: str | None = None
+    # HU-AL-04: nulos mientras sigue activo; `cerrado_por` es nulo en el cierre automático.
+    cierre: CierreUso | None = None
+    cerrado_por: UserSummary | None = None
 
 
 @dataclass(frozen=True)
