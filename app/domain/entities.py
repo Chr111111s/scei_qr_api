@@ -86,6 +86,7 @@ class IncidentChange:
     nuevo: EstadoIncidencia
     creado_en: datetime
     usuario: UserSummary | None = None
+    motivo: str | None = None
 
 
 @dataclass(frozen=True)

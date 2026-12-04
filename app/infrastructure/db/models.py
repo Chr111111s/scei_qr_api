@@ -215,6 +215,8 @@ class IncidenciaCambio(Base):
     creado_en: Mapped[datetime] = mapped_column(
         "creadoEn", DateTime(timezone=False), nullable=False
     )
+    # HU-AD-03: por qué cambió cuando no lo decidió quien la atiende.
+    motivo: Mapped[str | None] = mapped_column(Text)
 
     incidencia: Mapped[Incidencia] = relationship(foreign_keys=[incidencia_id])
     usuario: Mapped[Usuario | None] = relationship(foreign_keys=[usuario_id])

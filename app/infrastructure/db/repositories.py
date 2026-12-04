@@ -239,6 +239,42 @@ class SqlAlchemyUserRepository:
         await self.session.refresh(row)
         return _user(row)
 
+    async def update_liberando(
+        self, user_id: int, values: dict[str, Any], *, autor_id: int, motivo: str
+    ) -> tuple[User, list[int]]:
+        """HU-AD-03: guarda el cambio y regresa a Pendiente las incidencias en atención del
+        técnico, en la misma transacción (nunca queda una sin quien la atienda)."""
+        row = await self.session.get(Usuario, user_id)
+        if row is None:
+            raise LookupError(user_id)
+        for key, value in values.items():
+            setattr(row, key, value)
+        ahora = utcnow()
+        result = await self.session.execute(
+            update(Incidencia)
+            .where(
+                Incidencia.atendida_por_id == user_id,
+                Incidencia.estado == EstadoIncidencia.EN_ATENCION,
+            )
+            .values(estado=EstadoIncidencia.PENDIENTE, atendida_por_id=None, actualizada_en=ahora)
+            .returning(Incidencia.id)
+        )
+        liberadas = sorted(result.scalars().all())
+        self.session.add_all(
+            IncidenciaCambio(
+                incidencia_id=incidencia_id,
+                estado_anterior=EstadoIncidencia.EN_ATENCION,
+                estado_nuevo=EstadoIncidencia.PENDIENTE,
+                usuario_id=autor_id,
+                creado_en=ahora,
+                motivo=motivo,
+            )
+            for incidencia_id in liberadas
+        )
+        await self.session.commit()
+        await self.session.refresh(row)
+        return _user(row), liberadas
+
     async def update_fcm_token(self, user_id: int, token: str) -> bool:
         row = await self.session.get(Usuario, user_id)
         if row is None:
@@ -391,9 +427,7 @@ class SqlAlchemyUsageRepository:
         row = result.scalar_one_or_none()
         return _usage(row) if row else None
 
-    async def find_by_idempotency_key(
-        self, alumno_id: int, idempotency_key: str
-    ) -> Usage | None:
+    async def find_by_idempotency_key(self, alumno_id: int, idempotency_key: str) -> Usage | None:
         stmt = (
             select(Uso)
             .where(
@@ -775,12 +809,7 @@ class SqlAlchemyIncidentRepository:
             principal = columna.desc() if descendente else columna.asc()
             # Sin técnico o sin laboratorio van al final; el id desempata.
             criterios = [principal.nulls_last(), Incidencia.creada_en.desc(), Incidencia.id.desc()]
-        stmt = (
-            base.options(*self._load_options())
-            .order_by(*criterios)
-            .limit(limit)
-            .offset(offset)
-        )
+        stmt = base.options(*self._load_options()).order_by(*criterios).limit(limit).offset(offset)
         result = await self.session.execute(stmt)
         return [_incident(row) for row in result.scalars().all()], total or 0
 
@@ -821,6 +850,7 @@ class SqlAlchemyIncidentRepository:
                 nuevo=EstadoIncidencia(row.estado_nuevo),
                 creado_en=row.creado_en,
                 usuario=_summary(row.usuario) if row.usuario is not None else None,
+                motivo=row.motivo,
             )
             for row in result.scalars().all()
         ]
