@@ -95,7 +95,10 @@ async def test_iniciar_rechaza_equipo_ya_en_uso_por_otro_alumno() -> None:
     with pytest.raises(ConflictError) as exc:
         await service.iniciar("qr-token", alumno_id=1)
 
-    assert "ya está en uso" in str(exc.value)
+    assert str(exc.value) == (
+        'El equipo "LAB-PC-001" ya está en uso por otro alumno. '
+        "Pide a administración que lo finalice o espera a que se libere."
+    )
     assert usos.created is None
 
 

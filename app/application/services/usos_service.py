@@ -91,8 +91,10 @@ class UsosService:
         uso_equipo = await self.usos.find_active_by_equipo(equipo.id)
         if uso_equipo is not None:
             return ConflictError(
-                f'El equipo "{equipo.codigo}" ya está en uso. '
-                "Finaliza el uso actual antes de registrar otro."
+                # Quien escanea no puede finalizar un uso ajeno (HU-AL-04): solo el dueño,
+                # administración o el cierre automático lo liberan.
+                f'El equipo "{equipo.codigo}" ya está en uso por otro alumno. '
+                "Pide a administración que lo finalice o espera a que se libere."
             )
         return None
 
