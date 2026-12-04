@@ -57,6 +57,9 @@ def equipment_public(equipment: None) -> None: ...
 
 
 def equipment_public(equipment: Equipment | None) -> dict[str, Any] | None:
+    # HU-AD-06: el token del QR nunca viaja en JSON. Quien lo conoce puede registrar uso sin
+    # estar frente a la computadora; el alumno y soporte lo obtienen solo de la cámara y el QR
+    # del administrador lo dibuja el servidor (/equipos/{id}/qr y /equipos/etiquetas).
     if equipment is None:
         return None
     return {
@@ -66,7 +69,6 @@ def equipment_public(equipment: Equipment | None) -> dict[str, Any] | None:
         "descripcion": equipment.descripcion,
         "ubicacion": equipment.ubicacion,
         "laboratorio": equipment.laboratorio,
-        "qrToken": equipment.qr_token,
         "activo": equipment.activo,
         "createdAt": iso_timestamp(equipment.created_at),
     }

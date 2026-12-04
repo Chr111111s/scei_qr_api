@@ -8,6 +8,7 @@ from app.domain.enums import EstadoUso
 from app.infrastructure.db.base import utcnow
 from app.infrastructure.db.models import Equipo, Incidencia, Uso, Usuario
 from app.infrastructure.db.session import SessionLocal
+from tests.qr_token import qr_de
 
 
 @pytest.fixture(autouse=True)
@@ -90,7 +91,8 @@ async def test_full_flow(client) -> None:
         assert created.status_code == 201, created.text
         equipment = created.json()
         equipment_id = equipment["id"]
-        qr_token = equipment["qrToken"]
+        assert "qrToken" not in equipment
+        qr_token = await qr_de(equipment_id)
         created_equipment.append(equipment_id)
 
         forbidden = await client.post(
@@ -141,7 +143,7 @@ async def test_full_flow(client) -> None:
         conflict = await client.post(
             "/api/v1/usos",
             headers=_auth(alumno_token),
-            json={"qrToken": other_equipment.json()["qrToken"]},
+            json={"qrToken": await qr_de(other_equipment.json()["id"])},
         )
         assert conflict.status_code == 409
         assert conflict.json()["error"] == "Conflict"
@@ -317,11 +319,12 @@ async def test_iniciar_uso_es_idempotente_por_clave(client) -> None:
         equipment = created.json()
         created_equipment.append(equipment["id"])
         idempotency_key = f"idem-{stamp}"
+        token_qr = await qr_de(equipment["id"])
 
         first = await client.post(
             "/api/v1/usos",
             headers=_auth(alumno_token),
-            json={"qrToken": equipment["qrToken"], "idempotencyKey": idempotency_key},
+            json={"qrToken": token_qr, "idempotencyKey": idempotency_key},
         )
         assert first.status_code == 200, first.text
         first_payload = first.json()
@@ -331,7 +334,7 @@ async def test_iniciar_uso_es_idempotente_por_clave(client) -> None:
         replay = await client.post(
             "/api/v1/usos",
             headers=_auth(alumno_token),
-            json={"qrToken": equipment["qrToken"], "idempotencyKey": idempotency_key},
+            json={"qrToken": token_qr, "idempotencyKey": idempotency_key},
         )
         assert replay.status_code == 200, replay.text
         assert replay.json()["id"] == created_usage

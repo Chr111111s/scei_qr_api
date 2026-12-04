@@ -4,6 +4,7 @@ from sqlalchemy import delete
 
 from app.infrastructure.db.models import Equipo, Usuario
 from app.infrastructure.db.session import SessionLocal
+from tests.qr_token import qr_de
 
 
 async def test_admin_user_and_equipment_crud(client) -> None:
@@ -157,7 +158,8 @@ async def test_admin_user_and_equipment_crud(client) -> None:
         assert created_equipment.status_code == 201, created_equipment.text
         equipment = created_equipment.json()
         equipment_id = equipment["id"]
-        original_qr = equipment["qrToken"]
+        assert "qrToken" not in equipment
+        original_qr = await qr_de(equipment_id)
 
         duplicate_equipment = await client.post(
             "/api/v1/equipos",
@@ -185,14 +187,14 @@ async def test_admin_user_and_equipment_crud(client) -> None:
             f"/api/v1/equipos/{equipment_id}/regenerar-qr", headers=headers
         )
         assert regenerated.status_code == 201
-        assert regenerated.json()["qrToken"] != original_qr
+        assert "qrToken" not in regenerated.json()
+        new_qr = await qr_de(equipment_id)
+        assert new_qr != original_qr
 
         resolved_old_qr = await client.get(f"/api/v1/equipos/qr/{original_qr}", headers=headers)
         assert resolved_old_qr.status_code == 404
 
-        resolved_new_qr = await client.get(
-            f"/api/v1/equipos/qr/{regenerated.json()['qrToken']}", headers=headers
-        )
+        resolved_new_qr = await client.get(f"/api/v1/equipos/qr/{new_qr}", headers=headers)
         assert resolved_new_qr.status_code == 200
         assert resolved_new_qr.json()["id"] == equipment_id
 
@@ -204,9 +206,7 @@ async def test_admin_user_and_equipment_crud(client) -> None:
         assert deactivated.status_code == 200
         assert deactivated.json()["activo"] is False
 
-        inactive_qr = await client.get(
-            f"/api/v1/equipos/qr/{regenerated.json()['qrToken']}", headers=headers
-        )
+        inactive_qr = await client.get(f"/api/v1/equipos/qr/{new_qr}", headers=headers)
         assert inactive_qr.status_code == 404
     finally:
         async with SessionLocal() as session:

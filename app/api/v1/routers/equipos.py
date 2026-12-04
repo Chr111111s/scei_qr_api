@@ -22,7 +22,7 @@ AdminUser = Annotated[CurrentUser, Depends(require_roles(Rol.ADMIN))]
 
 @router.get("")
 async def listar(
-    _: AuthenticatedUser,
+    _: AdminUser,
     service: Annotated[EquiposService, Depends(get_equipos_service)],
     activo: str | None = Query(default=None),
     q: str | None = Query(default=None),
@@ -92,7 +92,7 @@ async def resolver_qr(
 @router.get("/{equipment_id}")
 async def detalle(
     equipment_id: int,
-    _: AuthenticatedUser,
+    _: AdminUser,
     service: Annotated[EquiposService, Depends(get_equipos_service)],
 ) -> dict:
     return equipment_public(await service.find_one(equipment_id))
