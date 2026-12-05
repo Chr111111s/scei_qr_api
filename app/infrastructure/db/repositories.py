@@ -379,13 +379,19 @@ class SqlAlchemyEquipmentRepository:
         stmt = select(Equipo)
         if activo is not None:
             stmt = stmt.where(Equipo.activo == activo)
+        # HU-AD-05: lo escrito se busca tal cual; `%` y `_` no son comodines.
         if ubicacion:
-            stmt = stmt.where(Equipo.ubicacion.ilike(f"%{ubicacion}%"))
+            stmt = stmt.where(Equipo.ubicacion.ilike(_patron(ubicacion), escape="\\"))
         if laboratorio:
-            stmt = stmt.where(Equipo.laboratorio.ilike(f"%{laboratorio}%"))
+            stmt = stmt.where(Equipo.laboratorio.ilike(_patron(laboratorio), escape="\\"))
         if q:
-            pattern = f"%{q}%"
-            stmt = stmt.where(or_(Equipo.codigo.ilike(pattern), Equipo.nombre.ilike(pattern)))
+            pattern = _patron(q)
+            stmt = stmt.where(
+                or_(
+                    Equipo.codigo.ilike(pattern, escape="\\"),
+                    Equipo.nombre.ilike(pattern, escape="\\"),
+                )
+            )
         stmt = stmt.order_by(Equipo.codigo.asc())
         result = await self.session.execute(stmt)
         return [_equipment(row) for row in result.scalars().all()]
