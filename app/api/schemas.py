@@ -80,6 +80,15 @@ class UpdateEquipoRequest(StrictModel):
     laboratorio: str | None = Field(default=None, max_length=120)
     activo: bool | None = None
 
+    @field_validator("laboratorio", mode="before")
+    @classmethod
+    def laboratorio_obligatorio(cls, value: object) -> object:
+        # HU-AD-04 lo exige al registrar; al editar (HU-AD-05) se puede cambiar, no quitar.
+        # Solo corre si el PATCH lo trae: omitirlo deja el laboratorio como está.
+        if value is None or (isinstance(value, str) and not value.strip()):
+            raise ValueError("El laboratorio es obligatorio")
+        return value.strip() if isinstance(value, str) else value
+
 
 class IniciarUsoRequest(StrictModel):
     qr_token: str = Field(alias="qrToken", min_length=1)
