@@ -24,7 +24,8 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://scei:scei_dev@db:5432/scei_qr
       DIRECT_URL: postgresql+asyncpg://scei:scei_dev@db:5432/scei_qr
-      JWT_SECRET: ${JWT_SECRET:-cambia-este-secreto-en-produccion-32-bytes-minimo}
+      # Sin valor por defecto: una clave pública permitiría firmar tokens de administrador.
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en .env (ver .env.example)}
       JWT_EXPIRATION: ${JWT_EXPIRATION:-8h}
       PORT: 3000
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
