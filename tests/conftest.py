@@ -17,3 +17,13 @@ async def client():
     async with app.router.lifespan_context(app):
         async with AsyncClient(transport=transport, base_url="http://testserver") as http:
             yield http
+
+
+@pytest.fixture(autouse=True)
+def _limite_login_limpio():
+    # Cada prueba empieza sin intentos fallidos de las anteriores.
+    from app.api.deps import limite_login
+
+    limite_login.reiniciar()
+    yield
+    limite_login.reiniciar()

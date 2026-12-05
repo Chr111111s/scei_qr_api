@@ -10,6 +10,7 @@ from app.application.services.avisos_service import AvisosIncidencias, AvisosUso
 from app.application.services.equipos_service import EquiposService
 from app.application.services.exportacion_service import ExportacionService
 from app.application.services.incidencias_service import IncidenciasService
+from app.application.services.limite_login import LimiteIntentosLogin
 from app.application.services.notificaciones_service import NotificacionesService
 from app.application.services.reportes_service import ReportesService
 from app.application.services.usos_service import UsosService
@@ -103,10 +104,14 @@ def get_report_repository(
     return SqlAlchemyReportRepository(session)
 
 
+# Uno para toda la API: los fallos se cuentan entre peticiones.
+limite_login = LimiteIntentosLogin(settings.login_max_intentos, settings.login_bloqueo_minutos * 60)
+
+
 def get_auth_service(
     users: SqlAlchemyUserRepository = Depends(get_user_repository),
 ) -> AuthService:
-    return AuthService(users)
+    return AuthService(users, limite_login)
 
 
 def get_storage() -> LocalStorage:

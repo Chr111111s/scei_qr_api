@@ -33,6 +33,13 @@ class ConflictError(AppError):
         super().__init__(409, message, "Conflict")
 
 
+class TooManyRequestsError(AppError):
+    def __init__(self, message: str, *, retry_after: int) -> None:
+        super().__init__(429, message, "Too Many Requests")
+        # Segundos que faltan; se manda en el encabezado Retry-After.
+        self.retry_after = retry_after
+
+
 class PayloadTooLargeError(AppError):
     def __init__(self, message: str = "File too large") -> None:
         super().__init__(413, message, "Payload Too Large")

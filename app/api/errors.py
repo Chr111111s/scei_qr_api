@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.domain.exceptions import AppError
+from app.domain.exceptions import AppError, TooManyRequestsError
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +23,7 @@ _ERROR_NAMES = {
     413: "Payload Too Large",
     415: "Unsupported Media Type",
     422: "Unprocessable Entity",
+    429: "Too Many Requests",
     500: "Internal Server Error",
 }
 
@@ -45,9 +46,13 @@ def _payload(request: Request, status_code: int, message: Any, error: str) -> di
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
+        headers = (
+            {"Retry-After": str(exc.retry_after)} if isinstance(exc, TooManyRequestsError) else None
+        )
         return JSONResponse(
             status_code=exc.status_code,
             content=_payload(request, exc.status_code, exc.message, exc.error),
+            headers=headers,
         )
 
     @app.exception_handler(RequestValidationError)
