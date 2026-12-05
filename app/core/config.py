@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     firebase_service_account: str | None = None
     seed_on_start: bool = False
 
+    # HU-AL-01: con estos fallos seguidos (en una ventana de igual duración que el bloqueo) la
+    # cuenta queda bloqueada estos minutos.
+    login_max_intentos: int = 5
+    login_bloqueo_minutos: int = 15
+
     # HU-AL-04: un uso activo por más de estas horas se cierra solo; la revisión corre
     # cada `uso_cierre_intervalo` segundos (0 la desactiva).
     uso_max_horas: float = 4
@@ -75,6 +80,20 @@ class Settings(BaseSettings):
         if driver != "local":
             raise ValueError(f'STORAGE_DRIVER="{value}" no está soportado. Usa "local".')
         return driver
+
+    @field_validator("login_max_intentos")
+    @classmethod
+    def validar_login_max_intentos(cls, value: int) -> int:
+        if not 1 <= value <= 100:
+            raise ValueError("LOGIN_MAX_INTENTOS debe estar entre 1 y 100.")
+        return value
+
+    @field_validator("login_bloqueo_minutos")
+    @classmethod
+    def validar_login_bloqueo_minutos(cls, value: int) -> int:
+        if not 1 <= value <= 1440:
+            raise ValueError("LOGIN_BLOQUEO_MINUTOS debe estar entre 1 y 1440 minutos.")
+        return value
 
     @field_validator("uso_max_horas")
     @classmethod
