@@ -6,7 +6,11 @@ from app.domain.entities import User
 from app.domain.enums import Rol
 from app.domain.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.domain.ports.push import AvisosIncidenciasPort
-from app.domain.ports.repositories import IncidentRepository, UserRepository
+from app.domain.ports.repositories import (
+    CERRAR_SESIONES,
+    IncidentRepository,
+    UserRepository,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +100,8 @@ class UsuariosService:
         clean_values = {key: value for key, value in values.items() if value is not None}
         if password:
             clean_values["password_hash"] = hash_password(password)
+            # Quien entró con la contraseña anterior no sigue dentro (HU-AD-03).
+            clean_values[CERRAR_SESIONES] = True
 
         if self._deja_de_ser_alumno(user, clean_values):
             # HU-AL-04: un alumno dado de baja no conserva un equipo ocupado.
