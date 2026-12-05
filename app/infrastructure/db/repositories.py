@@ -21,6 +21,7 @@ from app.domain.entities import (
 )
 from app.domain.enums import CierreUso, EstadoIncidencia, EstadoUso, Rol, TipoIncidencia
 from app.domain.exceptions import ConflictError
+from app.domain.ports.repositories import CERRAR_SESIONES
 from app.infrastructure.db.base import utcnow
 from app.infrastructure.db.models import (
     Equipo,
@@ -78,6 +79,17 @@ _SIN_ACENTO = "AEIOUUNaeiouun"
 
 def _sin_acentos(valor: Any) -> Any:
     return func.lower(func.translate(valor, _CON_ACENTO, _SIN_ACENTO))
+
+
+def _asignar_usuario(row: Usuario, values: dict[str, Any]) -> None:
+    for key, value in values.items():
+        if key == CERRAR_SESIONES:
+            if value:
+                # HU-GEN-02: los tokens emitidos antes dejan de servir y no se envían más avisos.
+                row.sesion_version = Usuario.sesion_version + 1
+                row.fcm_token = None
+            continue
+        setattr(row, key, value)
 
 
 def _patron(texto: str) -> str:
@@ -267,8 +279,7 @@ class SqlAlchemyUserRepository:
         row = await self.session.get(Usuario, user_id)
         if row is None:
             raise LookupError(user_id)
-        for key, value in values.items():
-            setattr(row, key, value)
+        _asignar_usuario(row, values)
         await self.session.commit()
         await self.session.refresh(row)
         return _user(row)
@@ -280,8 +291,7 @@ class SqlAlchemyUserRepository:
         row = await self.session.get(Usuario, user_id)
         if row is None:
             raise LookupError(user_id)
-        for key, value in values.items():
-            setattr(row, key, value)
+        _asignar_usuario(row, values)
         uso_id = await _cerrar_uso_activo(
             self.session, Uso.alumno_id == user_id, cerrado_por_id=autor_id
         )
@@ -298,8 +308,7 @@ class SqlAlchemyUserRepository:
         row = await self.session.get(Usuario, user_id)
         if row is None:
             raise LookupError(user_id)
-        for key, value in values.items():
-            setattr(row, key, value)
+        _asignar_usuario(row, values)
         ahora = utcnow()
         result = await self.session.execute(
             update(Incidencia)

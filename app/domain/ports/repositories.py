@@ -13,6 +13,10 @@ from app.domain.entities import (
 )
 from app.domain.enums import CierreUso, EstadoIncidencia, Rol, TipoIncidencia
 
+# Clave de `values` en las actualizaciones de usuario: con `True`, además de guardar los cambios
+# se cierran todas las sesiones de la cuenta (HU-GEN-02).
+CERRAR_SESIONES = "cerrar_sesiones"
+
 
 class UserRepository(Protocol):
     async def find_all(
