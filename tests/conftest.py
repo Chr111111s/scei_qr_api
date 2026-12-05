@@ -1,3 +1,10 @@
+import os
+import secrets
+
+# HU-GEN-01: la API no arranca sin JWT_SECRET; cada corrida usa una clave propia y aleatoria
+# (las variables de entorno ganan al .env local).
+os.environ["JWT_SECRET"] = secrets.token_hex(32)
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 

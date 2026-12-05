@@ -4,6 +4,18 @@ from pathlib import Path
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# HS256 pide una clave de al menos 32 bytes.
+JWT_SECRET_MINIMO = 32
+# Claves que alguna vez estuvieron en el código, docker-compose.yml o .env.example: son públicas.
+CLAVES_PUBLICAS = frozenset(
+    {
+        "dev-secret-cambiar-en-produccion-32-bytes-minimo",
+        "cambia-este-secreto-en-produccion-32-bytes-minimo",
+        "cambia-este-secreto-por-uno-de-32-bytes-o-mas",
+    }
+)
+_GENERAR_CLAVE = 'Genera una con: python -c "import secrets; print(secrets.token_hex(32))"'
+
 
 class Settings(BaseSettings):
     """Typed application settings loaded from environment variables / .env."""
@@ -11,7 +23,10 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://scei:scei_dev@localhost:5432/scei_qr"
     direct_url: str | None = None
 
-    jwt_secret: str = "dev-secret-cambiar-en-produccion-32-bytes-minimo"
+    # HU-GEN-01: sin valor por defecto. Con una clave conocida cualquiera podría firmar un token
+    # de administrador, así que el servidor no arranca sin una propia.
+    # pydantic-settings valida también el valor por defecto: vacío, no arranca.
+    jwt_secret: str = ""
     jwt_expiration: str = "8h"
 
     port: int = 3000
@@ -33,7 +48,25 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        # Un error de configuración no debe escribir en el log el valor rechazado (p. ej. la clave).
+        hide_input_in_errors=True,
     )
+
+    @field_validator("jwt_secret")
+    @classmethod
+    def validar_jwt_secret(cls, value: str) -> str:
+        clave = value.strip()
+        if not clave:
+            raise ValueError(f"JWT_SECRET es obligatorio. {_GENERAR_CLAVE}")
+        if clave in CLAVES_PUBLICAS:
+            raise ValueError(
+                f"JWT_SECRET usa un valor de ejemplo publicado en el repositorio. {_GENERAR_CLAVE}"
+            )
+        if len(clave) < JWT_SECRET_MINIMO:
+            raise ValueError(
+                f"JWT_SECRET debe tener al menos {JWT_SECRET_MINIMO} caracteres. {_GENERAR_CLAVE}"
+            )
+        return clave
 
     @field_validator("storage_driver")
     @classmethod
