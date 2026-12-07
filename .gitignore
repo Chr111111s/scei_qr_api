@@ -7,6 +7,8 @@ venv/
 .env.prod
 .env.prod.backup-*
 *.dump
+# Override local de docker compose (puertos de desarrollo)
+docker-compose.override.yml
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
