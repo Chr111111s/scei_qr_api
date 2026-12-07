@@ -3,6 +3,10 @@ __pycache__/
 .venv/
 venv/
 .env
+# Secretos y respaldos locales de producción (no versionar)
+.env.prod
+.env.prod.backup-*
+*.dump
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
