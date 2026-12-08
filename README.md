@@ -102,6 +102,16 @@ existentes son compatibles y no hace falta re-sembrar.
 > Neon: usa la URL pooled para `DATABASE_URL` y la directa (sin `-pooler`) para
 > `DIRECT_URL`.
 
+## Administración de la base de datos
+
+La arquitectura, los roles y las comprobaciones para la demo están en
+[`docs/base-de-datos.md`](docs/base-de-datos.md). Para verificarlo en el
+servidor:
+
+```bash
+bash scripts/verificar_bd.sh
+```
+
 ## Notificaciones push (HU-AL-09 y HU-ST-08)
 
 El push es opcional: si falta configuración, la API arranca igual, las
