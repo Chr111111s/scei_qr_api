@@ -102,6 +102,79 @@ existentes son compatibles y no hace falta re-sembrar.
 > Neon: usa la URL pooled para `DATABASE_URL` y la directa (sin `-pooler`) para
 > `DIRECT_URL`.
 
+## Notificaciones push (HU-AL-09 y HU-ST-08)
+
+El push es opcional: si falta configuración, la API arranca igual, las
+incidencias se guardan normalmente y solo queda un aviso en el log.
+
+### App móvil
+
+La app necesita `scei_qr/android/app/google-services.json` para inicializar
+Firebase y registrar el teléfono. Ese archivo no se versiona; se descarga del
+proyecto `sceiqr` (ver el README de `scei_qr`). Sin él, la app funciona pero no
+recibe notificaciones.
+
+### Servidor
+
+`FIREBASE_SERVICE_ACCOUNT` debe contener el JSON de la cuenta de servicio en
+base64, en una sola línea:
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("service-account.json"))
+```
+
+```bash
+base64 -w 0 service-account.json
+```
+
+Guárdalo en `.env.prod` y reinicia la API:
+
+```bash
+docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --force-recreate api
+docker compose --env-file .env.prod -f docker-compose.prod.yml logs api | grep -i firebase
+```
+
+Debe aparecer `Firebase Admin inicializado: push habilitado.` La imagen ya
+incluye `firebase-admin` (extra `.[fcm]` del `Dockerfile`).
+
+Si el JSON ya está en el servidor, el script hace la validación, el respaldo, la
+conversión y la verificación sin imprimir el secreto:
+
+```bash
+bash scripts/instalar_credencial_push.sh ruta/al/service-account.json
+```
+
+Si tienes a mano el `google-services.json` de la app, agrega
+`--google-services ruta/al/google-services.json` para confirmar que ambos
+proyectos de Firebase coinciden.
+
+`--borrar-json` elimina el archivo al terminar y `--sin-recrear` omite el
+reinicio de la API. El respaldo queda como `.env.prod.backup-<fecha>` y el
+archivo se ajusta a permisos `600`.
+
+### Verificar el registro de un teléfono
+
+El teléfono registra su token al iniciar sesión con una cuenta `ALUMNO` o
+`SOPORTE`. En la base:
+
+```sql
+SELECT username, "fcmToken" IS NOT NULL AS registrado
+FROM "Usuario"
+WHERE rol = 'SOPORTE';
+```
+
+`registrado = true` significa que ese usuario recibirá avisos.
+
+### Un solo teléfono por cuenta
+
+`Usuario."fcmToken"` es único y guarda el último teléfono donde se inició sesión.
+Si varios técnicos comparten la misma cuenta `soporte`, solo el último en
+iniciar sesión recibe las notificaciones. Para que cada técnico reciba en su
+propio teléfono, cada uno debe tener su propia cuenta con rol `SOPORTE`.
+
+Solo los técnicos activos con token reciben avisos de incidencias nuevas; los
+cambios de estado se envían al alumno que reportó.
+
 ## Pruebas
 
 Con la base levantada y migrada:

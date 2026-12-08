@@ -6,7 +6,12 @@ venv/
 # Secretos y respaldos locales de producción (no versionar)
 .env.prod
 .env.prod.backup-*
+.env.prod.bak-*
 *.dump
+# Credenciales de Firebase (nunca versionar)
+google-services.json
+*firebase-adminsdk*.json
+service-account*.json
 # Override local de docker compose (puertos de desarrollo)
 docker-compose.override.yml
 .pytest_cache/
